@@ -1,0 +1,1512 @@
+{
+  "info": {
+    "name": "Trekio API",
+    "description": "Complete API collection for Trekio — consumer travel-content platform (agent/Studio routes still work but are paused).\n\nBase URL: http://localhost:3000/api\nAI Service: http://localhost:8000\n\nSetup:\n1. Register a user via Auth > Register\n2. Login via Auth > Login\n3. The token is auto-saved to the {{token}} variable\n4. All authenticated requests use it automatically",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000/api"
+    },
+    {
+      "key": "aiUrl",
+      "value": "http://localhost:8000"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "userId",
+      "value": ""
+    },
+    {
+      "key": "tripId",
+      "value": ""
+    },
+    {
+      "key": "bookingId",
+      "value": ""
+    },
+    {
+      "key": "agencyId",
+      "value": ""
+    },
+    {
+      "key": "shareToken",
+      "value": ""
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "description": "Authentication endpoints — register, login, verify email, password reset",
+      "item": [
+        {
+          "name": "Register",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.user && json.user.userId) {",
+                  "        pm.collectionVariables.set('userId', json.user.userId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"john_doe\",\n  \"email\": \"john@example.com\",\n  \"password\": \"securePass123\",\n  \"role\": \"explorer\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "register"]
+            }
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.access_token) {",
+                  "        pm.collectionVariables.set('token', json.access_token);",
+                  "    }",
+                  "    if (json.user && json.user.userId) {",
+                  "        pm.collectionVariables.set('userId', json.user.userId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\",\n  \"password\": \"securePass123\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "login"]
+            }
+          }
+        },
+        {
+          "name": "Anonymous Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.access_token) {",
+                  "        pm.collectionVariables.set('token', json.access_token);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/anonymous",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "anonymous"]
+            }
+          }
+        },
+        {
+          "name": "Verify Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"verification-token-from-email\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/verify-email",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "verify-email"]
+            }
+          }
+        },
+        {
+          "name": "Resend Verification Email",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/resend-verification",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "resend-verification"]
+            }
+          }
+        },
+        {
+          "name": "Forgot Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@example.com\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/forgot-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "forgot-password"]
+            }
+          }
+        },
+        {
+          "name": "Reset Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"reset-token-from-email\",\n  \"newPassword\": \"newSecurePass456\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/auth/reset-password",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "reset-password"]
+            }
+          }
+        },
+        {
+          "name": "Refresh Token",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "refresh"]
+            }
+          }
+        },
+        {
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["auth", "logout"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Users & Social",
+      "description": "User management, profiles, follow/unfollow",
+      "item": [
+        {
+          "name": "Get All Users",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["users"]
+            }
+          }
+        },
+        {
+          "name": "Get My Profile",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "profile"]
+            }
+          }
+        },
+        {
+          "name": "Get User by ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Public Profile",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/public-profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}", "public-profile"]
+            }
+          }
+        },
+        {
+          "name": "Update User",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"john_updated\",\n  \"bio\": \"Travel enthusiast and explorer\",\n  \"location\": \"Mumbai, India\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Upgrade to Agent",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"agency_admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete User",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Follow User",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/follow",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}", "follow"]
+            }
+          }
+        },
+        {
+          "name": "Unfollow User",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/follow",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}", "follow"]
+            }
+          }
+        },
+        {
+          "name": "Check Follow Status",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/{{userId}}/follow-status",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "{{userId}}", "follow-status"]
+            }
+          }
+        },
+        {
+          "name": "Get Pending Follow Requests",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/me/pending-requests",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "me", "pending-requests"]
+            }
+          }
+        },
+        {
+          "name": "Accept Follow Request",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/users/requests/:requestId/accept",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "requests", ":requestId", "accept"],
+              "variable": [
+                { "key": "requestId", "value": "request-uuid-here" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reject Follow Request",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/users/requests/:requestId/reject",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "requests", ":requestId", "reject"],
+              "variable": [
+                { "key": "requestId", "value": "request-uuid-here" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get User Footprints",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/footprints",
+              "host": ["{{baseUrl}}"],
+              "path": ["users", "footprints"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Trips",
+      "description": "Trip CRUD, likes, comments, sharing, finalization",
+      "item": [
+        {
+          "name": "Create Trip",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.tripId) {",
+                  "        pm.collectionVariables.set('tripId', json.tripId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Goa Beach Getaway\",\n  \"description\": \"5-day trip to Goa with beaches and culture\",\n  \"userId\": \"{{userId}}\",\n  \"startDate\": \"2026-03-15\",\n  \"endDate\": \"2026-03-20\",\n  \"isPublic\": true,\n  \"tripType\": \"couple\",\n  \"pricePerPerson\": 15000,\n  \"currency\": \"INR\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip"]
+            }
+          }
+        },
+        {
+          "name": "Get All Trips",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/trip",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip"]
+            }
+          }
+        },
+        {
+          "name": "Get Trips by User",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/trip?userId={{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip"],
+              "query": [
+                { "key": "userId", "value": "{{userId}}" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Trending Trips",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/trip/trending",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "trending"]
+            }
+          }
+        },
+        {
+          "name": "Get Trip by ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Trip",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Goa Trip\",\n  \"pricePerPerson\": 18000\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Trip",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Like Trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/like",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "like"]
+            }
+          }
+        },
+        {
+          "name": "Comment on Trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"content\": \"This looks like an amazing trip!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/comment",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "comment"]
+            }
+          }
+        },
+        {
+          "name": "Enable Sharing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 200 || pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.shareToken) {",
+                  "        pm.collectionVariables.set('shareToken', json.shareToken);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-user-id", "value": "{{userId}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"editMode\": \"view_only\",\n  \"expiresInDays\": 30\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/share",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "share"]
+            }
+          }
+        },
+        {
+          "name": "Get Share Status",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "x-user-id", "value": "{{userId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/share",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "share"]
+            }
+          }
+        },
+        {
+          "name": "Disable Sharing",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "x-user-id", "value": "{{userId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/share",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "share"]
+            }
+          }
+        },
+        {
+          "name": "Regenerate Share Token",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-user-id", "value": "{{userId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/share/regenerate",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "share", "regenerate"]
+            }
+          }
+        },
+        {
+          "name": "Finalize Itinerary",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "x-user-id", "value": "{{userId}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/finalize",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "finalize"]
+            }
+          }
+        },
+        {
+          "name": "Reorder Places",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderedIds\": [\"place-uuid-1\", \"place-uuid-2\", \"place-uuid-3\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/trip/{{tripId}}/reorder",
+              "host": ["{{baseUrl}}"],
+              "path": ["trip", "{{tripId}}", "reorder"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Shared Itinerary (Public)",
+      "description": "Public endpoints for shared itineraries — no auth required",
+      "item": [
+        {
+          "name": "Get Shared Itinerary",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/shared/{{shareToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["shared", "{{shareToken}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Shared Itinerary",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated title by client\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/shared/{{shareToken}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["shared", "{{shareToken}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Client Status",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"approved\",\n  \"feedback\": \"Looks great, let's book it!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/shared/{{shareToken}}/status",
+              "host": ["{{baseUrl}}"],
+              "path": ["shared", "{{shareToken}}", "status"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Places",
+      "item": [
+        {
+          "name": "Create Place",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Taj Mahal\",\n  \"address\": \"Agra, Uttar Pradesh, India\",\n  \"latitude\": 27.1751,\n  \"longitude\": 78.0421,\n  \"category\": \"monument\",\n  \"description\": \"Iconic marble mausoleum\",\n  \"country\": \"India\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/place",
+              "host": ["{{baseUrl}}"],
+              "path": ["place"]
+            }
+          }
+        },
+        {
+          "name": "Get All Places",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/place",
+              "host": ["{{baseUrl}}"],
+              "path": ["place"]
+            }
+          }
+        },
+        {
+          "name": "Get Place by ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/place/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["place", ":id"],
+              "variable": [
+                { "key": "id", "value": "place-uuid-here" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search Places",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"query\": \"restaurants near Colva Beach Goa\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/place/search-proxy",
+              "host": ["{{baseUrl}}"],
+              "path": ["place", "search-proxy"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Itinerary Items",
+      "item": [
+        {
+          "name": "Create Itinerary Item",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"title\": \"Visit Basilica of Bom Jesus\",\n  \"description\": \"UNESCO World Heritage Site\",\n  \"time\": \"09:00\",\n  \"location\": \"Old Goa\",\n  \"type\": \"activity\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/itinerary",
+              "host": ["{{baseUrl}}"],
+              "path": ["itinerary"]
+            }
+          }
+        },
+        {
+          "name": "Get Itinerary for Trip",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/itinerary/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["itinerary", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Itinerary Item",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Updated Activity Name\",\n  \"time\": \"10:30\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/itinerary/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["itinerary", ":id"],
+              "variable": [
+                { "key": "id", "value": "itinerary-item-uuid" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete Itinerary Item",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/itinerary/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["itinerary", ":id"],
+              "variable": [
+                { "key": "id", "value": "itinerary-item-uuid" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transport",
+      "item": [
+        {
+          "name": "Create Transport",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"type\": \"cab\",\n  \"transportCompany\": \"Ola\",\n  \"vehicleDetails\": {\n    \"model\": \"Innova Crysta\",\n    \"capacity\": 6\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/transport",
+              "host": ["{{baseUrl}}"],
+              "path": ["transport"]
+            }
+          }
+        },
+        {
+          "name": "Get Transport for Trip",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/transport/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["transport", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Transport",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"type\": \"bus\",\n  \"transportCompany\": \"KSRTC\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/transport/:id",
+              "host": ["{{baseUrl}}"],
+              "path": ["transport", ":id"],
+              "variable": [
+                { "key": "id", "value": "transport-uuid" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bookings",
+      "item": [
+        {
+          "name": "Create Booking",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.bookingId) {",
+                  "        pm.collectionVariables.set('bookingId', json.bookingId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tripId\": \"{{tripId}}\",\n  \"travelDate\": \"2026-04-01\",\n  \"numberOfTravelers\": 2,\n  \"travelerDetails\": [\n    { \"name\": \"John Doe\", \"age\": 30, \"gender\": \"male\" },\n    { \"name\": \"Jane Doe\", \"age\": 28, \"gender\": \"female\" }\n  ],\n  \"contactName\": \"John Doe\",\n  \"contactEmail\": \"john@example.com\",\n  \"contactPhone\": \"+91-9876543210\",\n  \"specialRequests\": \"Vegetarian meals preferred\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings"]
+            }
+          }
+        },
+        {
+          "name": "Get My Bookings",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/bookings/my-bookings",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "my-bookings"]
+            }
+          }
+        },
+        {
+          "name": "Get Booking by ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{bookingId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{bookingId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Bookings for Trip",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/bookings/trip/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "trip", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Bookings for Agency",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/bookings/agency/{{agencyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "agency", "{{agencyId}}"]
+            }
+          }
+        },
+        {
+          "name": "Cancel Booking",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"cancellationReason\": \"Change of plans\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{bookingId}}/cancel",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{bookingId}}", "cancel"]
+            }
+          }
+        },
+        {
+          "name": "Confirm Payment",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentId\": \"pay_xxxxxxxxxxxx\",\n  \"paymentOrderId\": \"order_xxxxxxxxxxxx\",\n  \"signature\": \"sig_xxxxxxxxxxxx\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/bookings/{{bookingId}}/confirm-payment",
+              "host": ["{{baseUrl}}"],
+              "path": ["bookings", "{{bookingId}}", "confirm-payment"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Agency",
+      "item": [
+        {
+          "name": "Create Agency",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "    var json = pm.response.json();",
+                  "    if (json.agencyId) {",
+                  "        pm.collectionVariables.set('agencyId', json.agencyId);",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Wanderlust Travels\",\n  \"userId\": \"{{userId}}\",\n  \"description\": \"Premium travel agency\",\n  \"contactEmail\": \"info@wanderlust.com\",\n  \"contactPhone\": \"+91-9876543210\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/agency",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency"]
+            }
+          }
+        },
+        {
+          "name": "Get All Agencies",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/agency",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency"]
+            }
+          }
+        },
+        {
+          "name": "Get My Agency Profile",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/agency/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency", "profile"]
+            }
+          }
+        },
+        {
+          "name": "Update My Agency Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tagline\": \"Your journey, our expertise\",\n  \"logoUrl\": \"https://example.com/logo.png\",\n  \"gstNumber\": \"29XXXXX1234Z5\",\n  \"termsAndConditions\": \"Standard terms apply...\",\n  \"cancellationPolicy\": \"Free cancellation up to 7 days before travel\",\n  \"paymentTerms\": \"50% advance, 50% before travel date\",\n  \"bankDetails\": {\n    \"accountName\": \"Wanderlust Travels\",\n    \"accountNumber\": \"1234567890\",\n    \"ifscCode\": \"HDFC0001234\",\n    \"bankName\": \"HDFC Bank\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/agency/profile",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency", "profile"]
+            }
+          }
+        },
+        {
+          "name": "Get Agency Stats",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/agency/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency", "stats"]
+            }
+          }
+        },
+        {
+          "name": "Get Agency Activity",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/agency/activity",
+              "host": ["{{baseUrl}}"],
+              "path": ["agency", "activity"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Generation",
+      "item": [
+        {
+          "name": "Generate Consumer Trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Bali\",\n  \"duration\": 5,\n  \"budget\": \"mid-range\",\n  \"interests\": [\"beaches\", \"culture\", \"food\"]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ai/generate-trip",
+              "host": ["{{baseUrl}}"],
+              "path": ["ai", "generate-trip"]
+            }
+          }
+        },
+        {
+          "name": "Generate Agent Itinerary",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Manali\",\n  \"duration\": 5,\n  \"budgetCategory\": \"mid-range\",\n  \"tripType\": \"family\",\n  \"interests\": [\"adventure\", \"nature\", \"sightseeing\"],\n  \"clientName\": \"Sharma Family\",\n  \"travelers\": 4,\n  \"startDate\": \"2026-04-15\",\n  \"specialRequirements\": \"One elderly person, prefer ground floor rooms\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/ai/generate-agent-trip",
+              "host": ["{{baseUrl}}"],
+              "path": ["ai", "generate-agent-trip"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "PDF",
+      "item": [
+        {
+          "name": "Download Itinerary PDF",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/pdf/itinerary/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["pdf", "itinerary", "{{tripId}}"]
+            }
+          }
+        },
+        {
+          "name": "Preview Itinerary PDF",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/pdf/itinerary/{{tripId}}/preview",
+              "host": ["{{baseUrl}}"],
+              "path": ["pdf", "itinerary", "{{tripId}}", "preview"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Posts & Social",
+      "item": [
+        {
+          "name": "Create Post",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"caption\": \"Amazing sunset at Goa!\",\n  \"mediaUrl\": \"https://example.com/photo.jpg\",\n  \"tripId\": \"{{tripId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/post",
+              "host": ["{{baseUrl}}"],
+              "path": ["post"]
+            }
+          }
+        },
+        {
+          "name": "Get All Posts",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/post",
+              "host": ["{{baseUrl}}"],
+              "path": ["post"]
+            }
+          }
+        },
+        {
+          "name": "Like Post",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/post/:id/like",
+              "host": ["{{baseUrl}}"],
+              "path": ["post", ":id", "like"],
+              "variable": [
+                { "key": "id", "value": "post-uuid-here" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Comment on Post",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"content\": \"Beautiful photo!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/post/:id/comment",
+              "host": ["{{baseUrl}}"],
+              "path": ["post", ":id", "comment"],
+              "variable": [
+                { "key": "id", "value": "post-uuid-here" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Geocoding",
+      "item": [
+        {
+          "name": "Search Location",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/geocoding/search?q=Mumbai",
+              "host": ["{{baseUrl}}"],
+              "path": ["geocoding", "search"],
+              "query": [
+                { "key": "q", "value": "Mumbai" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Autocomplete",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/geocoding/autocomplete?q=Mum",
+              "host": ["{{baseUrl}}"],
+              "path": ["geocoding", "autocomplete"],
+              "query": [
+                { "key": "q", "value": "Mum" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Place Details",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/geocoding/place-details?placeId=xxx",
+              "host": ["{{baseUrl}}"],
+              "path": ["geocoding", "place-details"],
+              "query": [
+                { "key": "placeId", "value": "xxx" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Parse Maps URL",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://maps.google.com/...\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/geocoding/parse-maps-url",
+              "host": ["{{baseUrl}}"],
+              "path": ["geocoding", "parse-maps-url"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reviews",
+      "item": [
+        {
+          "name": "Create Review",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": \"{{userId}}\",\n  \"reviewedEntityId\": \"{{tripId}}\",\n  \"reviewedType\": \"trip\",\n  \"rating\": 4.5,\n  \"comment\": \"Great itinerary, well planned!\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/reviews",
+              "host": ["{{baseUrl}}"],
+              "path": ["reviews"]
+            }
+          }
+        },
+        {
+          "name": "Get Reviews for Entity",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/reviews/{{tripId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["reviews", "{{tripId}}"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Seed & Utilities",
+      "item": [
+        {
+          "name": "Seed Database",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/seed",
+              "host": ["{{baseUrl}}"],
+              "path": ["seed"]
+            }
+          }
+        },
+        {
+          "name": "Seed Amsterdam Data",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "url": {
+              "raw": "{{baseUrl}}/seed/amsterdam",
+              "host": ["{{baseUrl}}"],
+              "path": ["seed", "amsterdam"]
+            }
+          }
+        },
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/../",
+              "host": ["{{baseUrl}}"],
+              "path": ["..", ""]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "AI Service (Direct)",
+      "description": "Direct calls to the FastAPI AI service at port 8000",
+      "item": [
+        {
+          "name": "Generate Trip (Consumer)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Bali\",\n  \"duration_days\": 5,\n  \"budget\": \"mid-range\",\n  \"interests\": [\"beaches\", \"culture\"],\n  \"travel_style\": \"relaxed\"\n}"
+            },
+            "url": {
+              "raw": "{{aiUrl}}/api/v1/generate-trip",
+              "host": ["{{aiUrl}}"],
+              "path": ["api", "v1", "generate-trip"]
+            }
+          }
+        },
+        {
+          "name": "Generate Agent Itinerary",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"destination\": \"Manali\",\n  \"duration\": 5,\n  \"budget_category\": \"mid-range\",\n  \"trip_type\": \"family\",\n  \"interests\": [\"adventure\", \"nature\"],\n  \"travelers\": 4,\n  \"client_name\": \"Sharma Family\",\n  \"start_date\": \"2026-04-15\",\n  \"special_requirements\": \"Elderly-friendly\"\n}"
+            },
+            "url": {
+              "raw": "{{aiUrl}}/api/v1/generate-agent-trip",
+              "host": ["{{aiUrl}}"],
+              "path": ["api", "v1", "generate-agent-trip"]
+            }
+          }
+        },
+        {
+          "name": "Extract from YouTube",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://www.youtube.com/watch?v=example\"\n}"
+            },
+            "url": {
+              "raw": "{{aiUrl}}/api/v1/extract",
+              "host": ["{{aiUrl}}"],
+              "path": ["api", "v1", "extract"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+# This repo (ai-docs) tracks project-wide Claude/agent docs ONLY.
+# The actual application code lives in its own separate git repos and must
+# NEVER be committed here:
+Wander-waypoints/
+backend/
+webapp-testing/
+
+# Ephemeral debug output — regenerates every session, not worth keeping
+.playwright-mcp/
+
+# Per-machine Claude Code settings — not meant to be shared
+.claude/settings.local.json
+
+# OS/editor cruft
+.DS_Store
+*.log
+
+# Unrecognized file found at root during setup — not a doc, left alone,
+# excluded here so it's never accidentally swept into this repo.
+Wander-waypoints.zip
