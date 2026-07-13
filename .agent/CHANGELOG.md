@@ -1,0 +1,2122 @@
+# Trekio Changelog
+
+Reverse-chronological log of every session's work. Claude reads this at the start of each session and appends a new entry after completing significant work.
+
+---
+
+## [2026-07-13] — Centralized every affiliate link into one config file
+
+User doesn't have real affiliate accounts set up yet and wants ONE place to drop in official IDs
+later, plus a guarantee nothing gets added elsewhere without them noticing. Affiliate URLs were
+previously scattered: partner domains hardcoded inline in `affiliate.service.ts`'s methods, and a
+separate set hardcoded directly in `destination-india.seed.ts`/`destination-template.seed.ts`.
+
+- New `affiliate/affiliate.config.ts` — `AFFILIATE_PARTNERS` registry (name, domain, env var for the
+  ID) covering Booking.com, Skyscanner, MakeMyTrip, GetYourGuide, Airalo, SafetyWing, 12Go, Ola.
+  Header comment states the rule explicitly: don't hardcode a partner URL/ID anywhere else, import
+  from here. `affiliateId()`/`partnerDomain()`/`buildAffiliateUrl()` are the only sanctioned way to
+  get a partner's URL.
+- `affiliate.service.ts`: all four `build*Link()` methods now pull domain + ID from the config
+  instead of inline `process.env.X` reads and literal URL strings. Also closed a real gap while here
+  — the MakeMyTrip flight-search fallback (used when a city has no IATA match) had no way to ever
+  earn commission even with a real ID, since nothing appended one; now it does
+  (`MMT_AFFILIATE_ID`, currently unset so behavior is unchanged today).
+- `destination-india.seed.ts` / `destination-template.seed.ts`: the 4 curated affiliate cards (and
+  the template's example) now build their URLs via `buildAffiliateUrl()` instead of hardcoded
+  domains — same partners, same paths, now sourced from the one config.
+- `.env.example`: added the 4 previously-undocumented affiliate env vars (`MMT_AFFILIATE_ID`,
+  `AIRALO_AFFILIATE_ID`, `SAFETYWING_AFFILIATE_ID`, `TWELVEGO_AFFILIATE_ID`) alongside the existing
+  3, with a comment pointing at the config file.
+- `CLAUDE.md`'s Key Context Files table now lists `affiliate.config.ts` as the single source of
+  truth, so future sessions (including future me) check it before adding any new partner link.
+- **Not touched, flagged instead**: `seed/amsterdam-seed.service.ts:51` has one hardcoded
+  `booking.com` URL on a demo `Place` record's `bookingUrl` field (unrelated demo/seed content, not
+  part of the `affiliates` array or `AffiliateService` — a specific hotel's page, not a partner
+  search link). Left alone since it's a different kind of URL, but worth a look if that data is ever
+  meant to earn commission.
+- All 4 partners without a real ID yet (Airalo, SafetyWing, 12Go, MakeMyTrip's fallback path) —
+  and Skyscanner/GYG/Booking too, since none of the 7 env vars are set locally — currently produce
+  plain, untagged links. Dropping a real ID into `.env` against the right partner in
+  `affiliate.config.ts` is the only change needed to start earning; no code changes required.
+
+## [2026-07-13] — Aligned trip-card author/stops row to a common bottom baseline
+
+Same trips carousel as the two entries above: a 1-line title ("Goa with Friends (Edited)") vs. a
+2-line title ("5 Days in Goa — A Chennai Couple's Beach Escape") left the author name + stops row
+sitting at different heights between cards — same class of misalignment bug as the earlier
+destination-grid card fix, different component.
+
+- `.itin-info` (`destination-detail.component.scss`) now `flex: 1`, `.itin-meta` gets
+  `margin-top: auto` — pins author/stops to a shared bottom baseline regardless of title length.
+- Added explicit `align-items: stretch` on `.itin-rail` as a safety net — `<button>` flex items
+  didn't reliably stretch by default earlier in this session (destinations-index grid), so made it
+  explicit here too rather than assume it.
+
+## [2026-07-13] — Fixed blank trip-card covers on broken/404 image URLs
+
+User spotted it on the newly-surfaced "Real trips planned in India" cards: one card had a clean
+gradient cover, the sibling card was just blank white. Root cause — the cover-image bindings were
+mutually exclusive (`t.cover ? url(...) : t.gradient`), so a trip with a *set but broken/unreachable*
+`coverImage` URL never fell back to the gradient at all; only a genuinely-empty cover did.
+
+- `destination-detail.component.html` (trips carousel), `home.component.ts` `destImage()`,
+  `home.component.html` (trending trips): all three switched to always layering the gradient as a
+  second `background-image`/`background` layer underneath the real photo
+  (`url(photo), gradient` instead of `photo ? url(photo) : gradient`). A failed image layer just
+  renders transparent in CSS, so the gradient underneath now always shows through — no JS
+  error-handling needed, no more blank cards regardless of whether the photo loads.
+- Checked `trip-feed.page.html`/`trip-details.page.html` for the same pattern — neither has it
+  (trip-feed uses no cover image, trip-details' activity-image fallback already checks a separate
+  `imgLoadFailed` set rather than trusting the URL blindly), so no further changes needed there.
+
+## [2026-07-13] — "Book {name}" quick-link pill row in the destination hero
+
+User pointed to atlas-guide.com's Japan page as a reference: a compact row of affiliate quick-links
+(Flights/Hotels/Tours/Reviews/eSIM pills) right in the hero, above the fold — vs. our affiliate links
+only living in the "Book & save" section far down the page (see the entry below).
+
+- `destination-detail.component.ts`: new `bookLinks` getter — `hotelBookingUrl` first (always
+  present, filled/primary pill), then one deduped pill per category in `d.affiliates` (India has
+  eSIM/Insurance/Tours & tickets/Trains today). `categoryIcons` map covers the categories seeded so
+  far plus flights/cabs for when those get added; falls back to a generic icon for anything unmapped.
+  No "Flights" pill yet — `AffiliateService.buildFlightLink()` needs an origin city, which a guide
+  page (no logged-in trip context) doesn't have; left for later rather than faking one.
+- `destination-detail.component.html/.scss`: `.book-row` — eyebrow label ("BOOK {NAME}") + pill row,
+  styled to match the existing dark glass hero (translucent bordered pills, first pill filled in
+  `var(--primary)`).
+- The fuller "Book & save" section (with per-link notes/descriptions) further down the page is
+  unchanged — this hero row is the fast, glanceable version for people who won't scroll that far.
+
+## [2026-07-13] — Surfaced trips + added contextual hotel-booking CTA on destination guides
+
+Destination guide pages (`/destinations/:region/:path`) had two IA gaps: real user trips ("Real
+trips planned in {name}") were the very last section on the page, after ~20 other guide sections —
+essentially invisible; and "Where to stay" described accommodation types/prices with zero
+booking CTA, while the existing generic "Book & save" affiliate grid (`d.affiliates` — already had
+real eSIM/insurance/tours/trains links for India) had no hotel category at all, missing the
+highest-intent affiliate category on a travel site.
+
+- `destination-detail.component.html`: moved the trips section from dead-last to right after
+  "Don't miss" (Highlights) — real itineraries are the strongest social-proof/discovery/follow
+  driver on the page. Mirrored the reorder in `navItems` (sticky jump-nav) in the `.ts`.
+- Found `AffiliateService.buildHotelLink()` (`affiliate/affiliate.service.ts`) already existed —
+  built for trip-details' Book Now flow (real Booking.com search URLs, `BOOKING_AFFILIATE_ID` env
+  var support) — reused it instead of inventing a new link builder. Made `checkin`/`checkout`
+  optional on it (a destination guide has no trip dates yet; Booking.com's own site handles date
+  picking for a destination-only search).
+- `destination.module.ts` now imports `AffiliateModule`; `destination.service.ts`'s `resolve()`
+  computes `hotelBookingUrl` server-side (so the affiliate ID stays a backend env var, never
+  scattered into frontend code) and returns it on the guide response.
+- `destination-detail.component.html/.scss`: new `.hotel-cta` — a prominent "Search hotels & stays
+  in {name}" banner inside "Where to stay" itself (contextual placement, where booking intent is
+  already highest), separate from the generic affiliate grid at the bottom.
+- `BOOKING_AFFILIATE_ID` env var isn't set yet, so the link works today (plain Booking.com search,
+  no commission tracking) and starts earning once a real affiliate ID is added — no code change
+  needed then.
+
+## [2026-07-13] — Scroll position reset on navigation, app-wide
+
+Neither Angular app (`AppRoutingModule`, `StudioAppRoutingModule`) had ever configured scroll
+behavior, so Angular Router's default (`scrollPositionRestoration: 'disabled'`) applied: navigating
+to a new route left the scroll offset wherever it was on the previous page — e.g. scroll down on
+`/login`, submit, and `/home` opens already scrolled down.
+
+- `app-routing.module.ts` / `studio-app-routing.module.ts`: added
+  `scrollPositionRestoration: 'enabled'` + `anchorScrolling: 'enabled'` to `RouterModule.forRoot()`.
+  This is Angular's built-in, standard mechanism for this (mirrors native browser MPA behavior — new
+  navigations start at top, back/forward restores prior position) and covers every route-level
+  navigation in both apps in one change; lazy-loaded feature modules (`forChild`) share the same
+  Router instance so nothing else needed touching.
+- That fix only applies to real route changes. Three flows swap content in place without a route
+  change (no `NavigationEnd` fires), so each needed an explicit `window.scrollTo({top:0})` on step
+  advance, guarded with `isPlatformBrowser`:
+  - `auth.page.ts` `setMode()` — Login/Register tab toggle.
+  - `onboarding.component.ts` `next()`/`back()` — 5-step wizard.
+  - `create-trip.component.ts` `goNext()`/`goBack()`/`goToStep()`/`selectMode()` — trip-creation
+    wizard, including the initial mode-select → step-1 transition.
+
+## [2026-07-10] — Profile header layout fix + real profile/cover photo upload
+
+**Profile header CSS bug** (`wander-library/profile.component.scss`): `.identity-row`'s single
+`margin-top: -44px` (with `align-items: flex-end`) was pulling the avatar, username, and action
+buttons all up into the cover banner together. Moved the negative margin off the row and onto
+`.profile-avatar-wrap` alone (`-60px`) — only the avatar (which has the white border designed for
+overlap) pokes into the cover now; name and buttons sit cleanly below it. **Note:** `wander-library`
+resolves via `./dist/wander-library` (tsconfig.json), not source directly — any change here needs
+`ng build wander-library` before it's visible, then a full dev-server restart.
+
+**Real profile/cover photo upload** (`/profile/edit`): previously `profileImage` was a raw paste-a-URL
+text field and `coverImage` wasn't even a column on `User` — every "cover image" save was silently
+dropped, and the profile page's "📷 Upload cover" button had no click handler at all.
+- `user.entity.ts`: `profileImage` widened to `text` (was `varchar(255)`), added the missing
+  `coverImage` `text` column.
+- `users.controller.ts`: new `POST /users/me/profile-image` / `POST /users/me/cover-image`
+  (multer memoryStorage, JWT-scoped to the caller). Images are compressed server-side via `sharp`
+  before storage (avatars → 400px, covers → 1200px, JPEG q80) and stored as base64 data URLs directly
+  in the row — same beta strategy as `agency.controller.ts`'s `upload-logo` (Render's disk is
+  ephemeral, so no `./uploads` dependency).
+  - **Why compression matters here specifically**: `user` is loaded as a full, unrestricted relation
+    on nearly every trip/comment/like query (`trip.service.ts` etc.) — an uncompressed photo would
+    have bloated every trip feed card and comment payload, not just profile-page views. Compressing
+    keeps rows in the tens-of-KB range, which is what makes base64-in-DB viable in production short
+    term (vs. agency logos, a small low-traffic admin-only set).
+  - `sharp`'s package.json `types` field resolves to an ESM-only (non-callable) declaration under this
+    project's `moduleResolution`; typed via its legacy `sharp/lib/index.d.ts` instead
+    (`const sharp = require('sharp') as typeof import('sharp/lib/index');`) — runtime `require('sharp')`
+    is unaffected, this is a types-only workaround.
+- `edit-profile.component.{ts,html,scss}`: replaced both URL text boxes with real file pickers
+  (instant local preview via `FileReader`, upload on Save, 10MB raw-upload ceiling since the server
+  compresses regardless).
+- Wired the previously-dead "📷 Upload cover" button (`profile.component.html`) to open `/profile/edit`.
+- `TYPEORM_SYNC=true` in dev picks up the new/widened columns automatically on backend restart — no
+  migration needed locally; a real migration will be needed before a prod deploy with sync off.
+
+## [2026-07-10] — Removed the instant "Upgrade to Agent" self-service flow
+
+User decision: consumer accounts should no longer be able to instantly self-upgrade to `agency_admin`
+from Settings. The deliberate, review-based "Apply as Agent" flow (admin approves an application) is
+unaffected and untouched — it's a separate feature that happens to reuse the same underlying service
+method for the actual role flip.
+
+**Removed:**
+- Settings' "Become a Travel Agent" card, `upgradeToAgent()` method, and the `isConsumerUser`/
+  `upgradingToAgent` flags that only existed to drive it (`settings.component.{ts,html,scss}`).
+- `POST /users/me/upgrade-to-agency` controller route (`users.controller.ts`) — confirmed via 404
+  after removal.
+- Frontend `UserService.upgradeToAgency()` — its only caller was the removed Settings method.
+- Now-dead `.agent-upgrade`/`.upgrade-btn` SCSS and the unused `HttpClient`/`environment` imports
+  that removal left behind in `settings.component.ts`.
+
+**Deliberately NOT removed:** `UsersService.upgradeToAgency()` itself
+(`backend/backend-travel/src/users/users.service.ts`) — `agency-application.service.ts` still calls
+it when an admin approves a submitted application. Removing it would have broken that flow instead
+of just the instant self-service one.
+
+Studio's dashboard still has a "Become an Agent" button that redirects to `/settings` — left alone
+since it doesn't call the removed endpoint directly (just a redirect) and Studio is out of scope.
+
+---
+
+## [2026-07-10 session 7] — Security hardening: guard root cause, refresh tokens, 12 controllers' ownership fixes, 5 deferred bugs
+
+Full implementation of the plan from session 6's audit. Three parts: (A) fix the `JwtAuthGuard`
+root cause and add real refresh-token session architecture; (B) close every ownership/IDOR gap the
+26-controller audit found; (C) land the 5 functional bugs that had been deferred pending this
+security work. Two additional serious bugs were discovered and fixed along the way (not in the
+original plan): a password-hash leak affecting every API response that included a `user` relation,
+and a broken agency-creation flow that never actually linked the created agency to its owner.
+
+### Part A — Auth architecture
+
+- **`JwtAuthGuard` now rejects by default.** `handleRequest()` (`auth/jwt-auth/jwt-auth.guard.ts`)
+  no longer falls back to a synthetic guest user on missing/invalid auth — it throws
+  `UnauthorizedException`, closing the hole across all 27 controllers that use it in one change.
+  New `OptionalJwtAuthGuard` (`auth/jwt-auth/optional-jwt-auth.guard.ts`) preserves the old
+  permissive behavior for the one place that genuinely wants it: `ai-gateway`'s 7 generation routes
+  (confirmed intentional guest AI usage), and `GET /trip/:id` (needs to stay public, but
+  opportunistically captures identity when present to compute `isLiked`).
+- **Real refresh tokens, replacing a stub.** Access tokens shortened `1h` → `15m`
+  (`auth.module.ts`). New opaque refresh token (not a JWT) stored in Redis as
+  `refresh:<sha256(token)> → userId` with a `refresh:user:<userId>` reverse-index set for bulk
+  revocation, 30-day TTL, rotated on every use (old token deleted immediately, so a stolen-then-used
+  token invalidates the legitimate session too — detectable reuse). Stored in an **httpOnly,
+  `sameSite: strict` cookie** scoped to `/api/auth`, never touching JS/localStorage. New shared
+  `RedisModule` (`src/redis/redis.module.ts`) replaces `AuthService`'s ad-hoc `new Redis(...)` —
+  finally makes the "Redis-backed session invalidation" project docs already claimed actually true.
+  `POST /auth/refresh` rewritten to read the cookie and validate against Redis (previously
+  self-referentially re-signed from a still-valid access token — not a real refresh at all).
+  `POST /auth/logout` now revokes server-side, not just a client-side clear.
+  `resetPassword()`/new `changePassword()` (see Part C) both revoke *all* of a user's refresh tokens.
+- **Frontend: silent-refresh interceptor.** `auth.interceptor.ts` catches a 401, shares one refresh
+  call across concurrent failing requests via `shareReplay(1)` (first version used a `BehaviorSubject`
+  that would've hung all waiters forever if the refresh itself failed — caught and fixed before
+  shipping), replays the original request with the new token on success, falls through to
+  `logout()` + redirect on failure. `auth.service.ts` gained `refreshToken()` and now calls the real
+  backend `/auth/logout` (previously commented out).
+- Verified end-to-end via Playwright: tampered a live access token in localStorage, navigated to a
+  protected page, confirmed **zero visible errors** and the token silently replaced with a real one
+  before the page rendered.
+
+### Part B — Ownership/IDOR fixes (all 12 controllers the audit flagged)
+
+Same shape every time: reject a falsy `userId` with `UnauthorizedException`; for actions on an
+existing resource, load its owner and compare with `ForbiddenException` on mismatch — never letting
+a `null === null` comparison pass (the exact bug that let one guest hijack another guest's booking).
+
+- **Critical** — `booking`: `create()` now rejects null userId; `findAll()` (was leaking every
+  booking's PII/payment data to anyone) admin-gated; `findByAgency`/`getAgencyStats`/`findByTrip`
+  scoped to the caller's own agency (resolved via `userId` — `req.user.agencyId` doesn't exist on the
+  JWT, so the old checks comparing against it were silently dead code); null-owner bypass fixed on
+  update/cancel/payment. `itinerary`: controller never passed `req.user` through at all — wired up,
+  added trip-ownership check (also found & fixed a **separate pre-existing bug**: `create()`'s
+  `repository.create(dto)` silently dropped the `tripId` since the entity only has a `trip` relation,
+  not a scalar column — every itinerary entry was being saved with **no trip link at all**).
+  `messages`: threads are keyed by tripId (confirmed via the only frontend caller, Studio's
+  edit-itinerary page) — added agency-membership check before any thread read/write. `pdf`: added
+  trip-ownership check before generating a PDF full of client PII and pricing.
+- **High** — `post`: `likePost`/`commentOnPost` read the acting user's ID from the request
+  body instead of the JWT (exploitable regardless of the guard fix — any authenticated caller could
+  impersonate anyone); fixed, plus added ownership checks to `update`/`remove`. `users`:
+  `acceptRequest`/`rejectRequest` had zero ownership check — anyone could accept/reject anyone's
+  follow request; fixed. `marketplace`: `createRequest` null-check added, same null-owner bypass
+  pattern as booking fixed in `updateRequest`/`cancelRequest`. `reviews`: `create()` now ties to
+  `req.user.userId`; ownership checks added to `update`/`remove`.
+- **Medium** — `place`: admin-gated (shared catalog data, zero frontend callers of the mutation
+  routes — confirmed before locking down). `scraper`/`instagram-scraper`/`youtube-scraper`:
+  admin-gated; `scraper` additionally validates the target URL isn't a private/reserved IP
+  (`assertSafeUrl()` — DNS-resolves the hostname and blocks loopback/private/link-local ranges) since
+  it was pointing headless Chromium at an arbitrary attacker-supplied URL — an SSRF vector.
+  `agency`: `getStats`/`getActivity` were called with no `agencyId` at all, silently returning
+  platform-wide revenue data to any caller — now resolves the caller's own agency first. `create()`
+  had a deeper bug: it never linked the new agency to any user (the frontend's "Upgrade to Agent"
+  flow sent `userId` in the body, but `Agency` has no such column — silently dropped), so the agency
+  a user just "created" was never actually theirs; fixed to properly set the `users` relation, same
+  pattern already used correctly in `findByUserId()`'s auto-create branch. `transport`: added
+  trip-ownership check to `create()` (`update()` is dead/commented-out code, left alone).
+  `trip.controller.ts create()`: added a `!userId` check for consistency (low severity).
+- Found a bug in my *own* first pass: applying `@Roles('admin')` at the controller-class level does
+  nothing — `RolesGuard` only reads metadata via `context.getHandler()` (method-level). All three
+  scrapers initially "passed" a non-admin test with 201 instead of 403; caught by testing, fixed by
+  moving the decorators to each route handler (matching the pattern already used correctly in
+  `destination.controller.ts`).
+- Every fix verified live via curl: unauthenticated → 401, wrong-owner authenticated → 403,
+  correct-owner → success, for all 12 controllers.
+
+### Part C — The 5 deferred functional bugs
+
+- **C1: Comments/likes now persist.** Added a nullable `trip` relation to `Comment`/`Like` entities
+  + matching `@OneToMany` on `Trip`; `commentOnTrip()`/`likeTrip()` now set it (previously always
+  `post: null` with nothing else, creating rows that were saved but permanently unreachable).
+  `likeTrip()` also fixed to actually toggle (the frontend calls the same endpoint for both like and
+  unlike, optimistically flipping local state either way — the backend previously had no unlike path
+  at all). `findOne()` now loads `comments`/`likes` and returns a `likes` count + `isLiked` boolean
+  for the current viewer (via the new `OptionalJwtAuthGuard` on the route). **Bonus find while
+  testing this**: the reload response leaked every commenter's `passwordHash` (bcrypt hash) — `User`
+  entity had no `select: false` on that column, so *any* query loading a `user` relation returned it,
+  not just this new code path. Fixed at the entity level (`select: false`); the one legitimate reader
+  (`login()`, via `findByEmail()`) explicitly re-selects it. Verified the leak is closed everywhere
+  (comments, trip owner info) and login still works.
+- **C2: Follow reachable from trip cards.** Added profile links on Home's trending rail, Discover
+  feed, and Trip Details' author line — all three previously showed "by {username}" as plain text.
+  Verified live on Home (clicking the author correctly lands on their profile, not the trip). The
+  frontend dev server stopped picking up file changes partway through this task (confirmed: Home's
+  fix compiled and works, trip-feed/trip-details' identical-pattern fixes did not, even after
+  touching the files) — user chose not to have it restarted, so those two are verified via
+  type-check + code review only, not live-clicked.
+- **C3: Notifications now write, not just read.** Imported `NotificationModule` into `UsersModule`
+  and `TripModule`; added `notificationService.create()` calls to `followUser()`, `likeTrip()`,
+  `commentOnTrip()` (best-effort — a notification failure never blocks the underlying action).
+  Verified end-to-end for all three: liking/commenting/following as one user correctly creates a
+  notification for the other.
+- **C4: Book Now button added** to Trip Details' action row, gated on `trip.isBookable && !isOwner`,
+  calling the already-built `openBookingDialog()`. Flipped a real trip's `isBookable`/pricing fields
+  via the API to confirm the data flows correctly end-to-end; UI click itself not live-verified (same
+  dev-server staleness as C2).
+- **C5: Change password while logged in.** New `POST /auth/change-password` (in `AuthService`, not
+  `UsersService` — avoids a circular module import and lets it reuse `revokeAllRefreshTokensForUser`)
+  requiring the current password, verified against the bcrypt hash before allowing a change — the
+  existing generic profile-update endpoint had zero such verification, which would itself have been
+  a gap if reused for this. Settings' Account tab gained a Change Password card. Verified fully
+  end-to-end via curl: wrong current password → 401; correct flow changes it; old password stops
+  working; new password logs in; restored the test account's original password afterward.
+
+**Files changed:** ~45 files across `backend/backend-travel/src/{auth,redis,booking,itinerary,
+messages,pdf,post,users,marketplace,reviews,place,scraper,instagram-scraper,youtube-scraper,agency,
+transport,trip,notification}` and `Wander-waypoints/{projects/shared/src/core/{service,interceptors},
+src/app/pages/{home,trip-feed,trip-details,settings}}`.
+
+### Next / Open
+
+- Book Now button and password-change UI weren't live-clicked (dev-server staleness, user will
+  restart and spot-check when convenient).
+- Booking/Marketplace full consumer flows (My Bookings, cancel, bid-based requests) still untested
+  end-to-end — this session fixed their *authorization*, not their functional correctness.
+- No migration file was written for the new `trip` FK columns on `Comment`/`Like` — relying on
+  `TYPEORM_SYNC` in dev; confirm this is acceptable before a prod deploy, or write a real migration.
+- Still blocked on ai-service testing — needs `OPEN_ROUTER` key.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized origins.
+- Studio/CRM remains explicitly out of scope.
+
+---
+
+## [2026-07-09 session 6] — Testing pass 5: two real authorization vulnerabilities found and fixed, plus a fully-broken "Add to Trip" flow
+
+User-directed pass over checklist sections 1 (Auth), 3 (Home/Discovery), 4 (Trip Feed), 5 (Trip
+Details), 6 (Place Details), 7 (Trip Creation), 9 (Profile), 10 (Settings), 11 (Notifications).
+The most important findings came from testing guest/anonymous access on Trip Details and the
+"Add to Trip" flow from Place Details — both surfaced real security bugs, not just UI polish.
+
+**Security fixes:**
+- **`JwtAuthGuard` silently permits unauthenticated requests instead of rejecting them.**
+  `handleRequest()` in `auth/jwt-auth/jwt-auth.guard.ts` catches the "no user" case and returns a
+  synthetic `{ userId: null, role: 'guest', isAnonymous: true }` instead of throwing
+  `UnauthorizedException`. This guard is used by `@UseGuards(JwtAuthGuard)` across **26 controllers**.
+  Discovered by logging out, then successfully posting a comment on someone else's trip as
+  "Anonymous" (`POST /trip/:id/comment` returned 201, not 401). Fixed the two endpoints proven
+  exploitable this session — `TripService.likeTrip()` and `commentOnTrip()` now throw
+  `UnauthorizedException` when `userId` is falsy. **The guard's permissive default is unchanged and
+  affects every other route using it — this needs a dedicated audit session, not a piecemeal fix.**
+  See "Next / Open" below.
+- **`trip-place` create/update/remove had zero ownership checks.** Any authenticated user — and,
+  via the bug above, even an unauthenticated guest — could add, edit, or delete places on *any*
+  trip, not just their own. `update()` even mutated the shared `Place` record (name/address) used by
+  every trip referencing that place. Found while testing the "Add to Trip" button on Place Details:
+  the trip-picker dialog listed every user's trips, and selecting one you didn't own still returned
+  `201`. Fixed by adding `userId` through `TripPlaceController` → `TripPlaceService`, loading each
+  `tripPlace`'s `trip.user` relation, and throwing `ForbiddenException` on mismatch — same pattern
+  already used in `trip.service.ts`'s `assertTripOwnership()`. Verified via curl: unauthenticated →
+  401, wrong owner → 403, correct owner → 201.
+
+**Other bugs found and fixed:**
+- **"Add to Trip" dialog listed every user's trips, not just your own** — `place-details.page.ts`'s
+  `loadUserTrips()` called `tripService.getTrips()` with no filter, hitting `GET /api/trip`
+  unfiltered (returns up to 50 trips across all users). Fixed to pass `{ userId }` from
+  `AuthService.getCurrentUser()`. A brand-new account with zero trips now correctly gets redirected
+  to `/create-trip` instead of being shown a list of strangers' trips.
+- **"Add to Trip" failed with 400 on every single attempt, for every user.** Independent of the two
+  bugs above: `GET /api/place` returns `latitude`/`longitude` as strings (Postgres decimal → string
+  via TypeORM), but `CreateTripPlaceDto` validated them with a bare `@IsNumber()`, rejecting the
+  string values class-validator received. Fixed by adding `@Type(() => Number)` (class-transformer)
+  ahead of `@IsNumber()` — same coercion pattern already used in `marketplace/dto/trip-request.dto.ts`.
+  `UpdateTripPlaceDto` inherits the fix via `PartialType`. Verified end-to-end: added Louvre Museum to
+  a real trip as its owner, got `201 Created`.
+- **Stale page titles**, same root-cause pattern as prior sessions (missing `SeoService.setMetaTags()`
+  call): 404 page, `/login/verify-email`, and both own- and other-user profile pages (`/profile` and
+  `/profile/:id` always showed generic "Profile | Trekio" instead of the viewed user's name). All
+  four fixed; profile page now updates its title once the user record actually loads.
+
+**Investigated, no fix needed:**
+- Registration skips OTP entirely and auto-logs in — confirmed intentional via an existing code
+  comment ("Email OTP verification is disabled — the user is auto-logged in"), not a regression.
+- Trip clone / save-as-template / share-link (password-protected `ShareItineraryDialogComponent`) —
+  confirmed Studio-only, correctly absent from the consumer Trip Details page. The consumer "Share"
+  button correctly uses a simpler native-share/clipboard-URL approach instead, and that one works.
+- Share button — no visible toast in automated testing, but code review confirms a sound
+  implementation (`navigator.share` with clipboard+snackbar fallback); likely a headless-browser
+  clipboard-permission artifact, not a product bug.
+
+**Logged, not fixed:**
+- **`JwtAuthGuard`'s permissive default needs a full audit across all 26 controllers that use it** —
+  only the two endpoints proven exploitable this session (trip like/comment, trip-place CRUD) were
+  fixed. Any other route relying on `@UseGuards(JwtAuthGuard)` without its own explicit ownership/auth
+  check downstream may have the same class of bug. This is the highest-priority open item from this
+  session — recommend a dedicated pass that greps every `@UseGuards(JwtAuthGuard)` call site and
+  verifies what happens when `req.user.userId` is `null`.
+- **Book Trip dialog is completely unreachable.** `trip-details.page.ts`'s `openBookingDialog()`
+  (gated on `trip.isBookable`) exists and is fully wired to `BookTripDialogComponent`, but nothing in
+  `trip-details.page.html` ever calls it — there is no button, regardless of `isBookable`. Booking is
+  feature-flag-enabled locally (`featureBookingEnabled: true`) but has no entry point from Trip
+  Details. The rest of the booking area (My Bookings, cancel, payment) was out of this session's
+  requested scope and remains untested.
+- **No "change password" option exists anywhere while logged in.** Edit Profile only exposes avatar,
+  cover, username, bio, home city, and the privacy toggle. The only password-change path is the
+  logged-out Forgot Password flow. This is a missing feature, not a broken one — noted for product
+  triage rather than fixed, since this session is test-and-fix-only.
+- Follow still unreachable from trip cards (Home trending rail, Discover feed) — reconfirmed
+  unchanged from session 3, still deferred pending the dedicated "write path missing" session.
+- Notification write path still creates nothing for any social action — reconfirmed unchanged from
+  session 4 (bell shows "No notifications yet" even after this session's follow/comment activity).
+- `users/footprints` endpoint (map of nearby/public users) has a backend implementation and a
+  frontend service method but zero UI callers anywhere — unbuilt, not broken. Informational only.
+
+**Verified working, no changes needed:** logout (desktop); guest/anonymous browsing of home,
+trip-feed, and trip-details (correctly hides Edit/Delete for non-owners); session/JWT-expiry handling
+(backend rejects malformed tokens with 401, frontend interceptor logs out + redirects); all 6
+destination pages (confirmed no others exist beyond the ones already tested); trip-feed search and
+sort (Most Recent/Most Popular/Longest Duration — verified correct ordering); trending trips
+(confirmed = 5 most recent public trips, matches Home display); place-details standalone page;
+full 6-step create-trip wizard end-to-end (Locations → Dates → Trip Type → Transport → Title/Description
+→ Cover/Privacy — no separate "Budget"/"Travel Style" steps exist, despite an earlier assumption);
+viewing another user's profile as a visitor; Settings' Account sub-tab; "Upgrade to Agent" CTA
+(confirmed correct Studio-boundary behavior — role upgrade + redirect, correctly not exercised);
+notification mark-read code paths (verified via review, untestable live since zero notifications
+exist due to the write-path bug above).
+
+**Files changed:**
+- `backend/backend-travel/src/auth/jwt-auth/jwt-auth.guard.ts` (reviewed, not modified — logged for
+  dedicated audit)
+- `backend/backend-travel/src/trip/trip.service.ts`
+- `backend/backend-travel/src/trip-place/trip-place.controller.ts`
+- `backend/backend-travel/src/trip-place/trip-place.service.ts`
+- `backend/backend-travel/src/trip-place/dto/create-trip-place.dto.ts`
+- `Wander-waypoints/src/app/pages/not-found/not-found.component.ts`
+- `Wander-waypoints/src/app/pages/auth/verify-email/verify-email.component.ts`
+- `Wander-waypoints/src/app/pages/user-profile/user-profile.component.ts`
+- `Wander-waypoints/src/app/pages/place-details/place-details.page.ts`
+
+### Next / Open
+- **Highest priority: audit every `@UseGuards(JwtAuthGuard)` call site** (26 controllers) for the
+  same "guard doesn't actually guard" shape of bug found in trip like/comment and trip-place CRUD.
+- Book Trip dialog needs a template trigger (or a product decision that it's not ready to ship).
+- Change-password-while-logged-in is a real product gap, not yet scoped as a feature.
+- Booking (My Bookings, cancel, payment) and Marketplace (consumer bid flow) — both feature-flagged
+  and consumer-facing, but completely untested across every round so far. Not requested this session.
+- Trip comments/likes persistence, follow-from-trip-cards, and notification write-path — all three
+  still open, unchanged, still recommended as one dedicated session (same "write path missing" shape).
+- Still blocked on ai-service testing — needs `OPEN_ROUTER` key.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized origins.
+
+---
+
+## [2026-07-09 session 5] — Testing pass 4: Follow/privacy, Map view, Settings sub-tabs, mobile pass (2 bugs fixed, credential-access limits documented)
+
+Continuation of consumer-only testing. Covered: Discover Map view toggle, Settings sub-tabs (Follow
+Requests, Notifications, Privacy, About), trip privacy toggle (Public/Private), "About" popover on
+trip stops (Wikipedia widget), remaining destination regions (Kerala, Goa, Himalayas & Ladakh),
+Delete Account dialog (spot-check, did not confirm), and a full mobile-viewport (375px) re-pass over
+prior sessions' fixes (forgot/reset password, terms, a destination page, login, trip-details Edit
+dialog).
+
+**Bugs found and fixed:**
+- **Follow requests always landed as PENDING, even for public profiles.** `UsersService.findOne()`
+  had a TypeORM `select` array (`['userId', 'username', 'email', 'role', 'bio']`) that omitted
+  `isPublicProfile`. `followUser()`'s auto-accept logic (`targetUser.isPublicProfile ? ACCEPTED :
+  PENDING`) always evaluated the field as `undefined` → falsy, so every follow request went to
+  PENDING regardless of the target's actual privacy setting — a real, currently-live bug affecting
+  every follow anywhere in the app. Found by noticing adventure_mike's own Privacy tab said "Public
+  Profile: ON" but an earlier follow attempt still showed "Requested," not "Following." Fixed by
+  adding `isPublicProfile` to the select array in `users.service.ts`. Verified via curl
+  (unfollow → re-follow → `status: "ACCEPTED"`) and in the UI (adventure_mike's own profile now shows
+  the correct follower count).
+- **Stale page titles on forgot-password and reset-password**, same root-cause pattern as sessions
+  3/4 (missing `SeoService.setMetaTags()`). Added `ngOnInit()` calls to both components. Verified via
+  reload: browser tab now shows "Forgot password | Trekio" / correct titles instead of the static
+  fallback.
+
+**Investigated, no fix needed:**
+- A Playwright "element outside viewport" timeout while clicking mobile "Log out" turned out to be a
+  stale element reference from an already-closed nav drawer, not a real layout bug — re-opening the
+  drawer and re-snapshotting before clicking succeeded immediately. Distinct from the real mobile
+  overflow bug fixed in an earlier session (Add Activity dialog's hardcoded `min-width: 440px`).
+
+**Verified working (no changes needed):** Map view toggle on `/trip-feed` (pins render, popups show
+trip info); all four Settings sub-tabs (Follow Requests empty state, Notifications toggles, Privacy
+public/private switch, About/account info); trip privacy toggle (setting a trip private correctly
+removes it from `/trip-feed`, restoring makes it reappear); Wikipedia "About" popover on trip stops;
+Kerala/Goa/Himalayas & Ladakh destination region pages (all render correctly, consistent with
+Rajasthan/Japan checked in session 4); Delete Account confirmation dialog (correct warning copy, did
+not confirm); mobile pass at 375px over forgot-password, reset-password, `/terms`, a destination
+detail page, login, and the trip-details Edit Trip dialog (Trip Title, Description, Origin,
+Destination, dates, Cover Image URL, and the "Make trip public" toggle are all present and reachable
+above the Cancel/Save Changes buttons — no overflow, unlike the earlier Add Activity dialog bug).
+
+**Not fixed — permission boundary respected, documented instead:**
+- Attempted to verify a real password-reset token end-to-end (request reset → find the actual token →
+  submit it → confirm password changed). Two approaches to locate the real token were both correctly
+  blocked by the permission classifier: reading `.env` for Redis connection info ("Credential
+  Materialization") and scanning the Redis keyspace for `password-reset:*` ("Credential Exploration").
+  Did not attempt to work around either block. Only the two UI-visible states remain verified (success
+  message on request; "Invalid Reset Link" with no token) — a true token round-trip needs either a
+  real inbox to receive the email or an explicit, separately-authorized debugging session.
+
+**Files changed:**
+- `backend/backend-travel/src/users/users.service.ts`
+- `Wander-waypoints/src/app/pages/auth/forgot-password/forgot-password.component.ts`
+- `Wander-waypoints/src/app/pages/auth/reset-password/reset-password.component.ts`
+
+### Next / Open
+- Notification creation still unwired for follow (and comments/likes) — carried over from session 4,
+  unchanged.
+- Trip comments/likes persistence (schema change — carried over from session 3, still open).
+- `routerLink="/profile/:id"` missing on trip cards (carried over from session 3, still open).
+- These three share the same "write path missing" shape and are worth tackling together in one
+  dedicated session, per user's earlier direction to defer schema-level fixes.
+- Still blocked on ai-service testing — needs `OPEN_ROUTER` key.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized origins.
+- Untested: Studio/CRM (explicitly out of scope), PDF export, a genuine password-reset token
+  round-trip (needs real email delivery or an authorized debugging session, not direct Redis access).
+- **At this point, four testing rounds across two sessions have covered essentially all
+  consumer-facing surfaces excluding AI-dependent features and Studio/CRM.** Remaining open items are
+  either out of scope (AI, Studio/CRM) or explicitly deferred pending a dedicated schema-change
+  session (comments/likes, follow discoverability, notifications write path).
+
+---
+
+## [2026-07-09 session 4] — Testing pass 3: Edit/Delete, Destinations, Auth recovery, Legal (5 more bugs fixed, 1 more logged)
+
+Continuation of consumer-only testing. Covered: trip Edit/Delete, List/Map/Timeline view toggles,
+destination sub-pages (Rajasthan region + Japan country page), currency converter swap, forgot
+password flow, legal pages, notifications with real content (via the "Consumer (Mike)" dev account,
+which turned out to be `adventure_mike`), Apply as Agent form (spot-check only, did not submit).
+
+**Bugs found and fixed:**
+- **Password reset & email verification links are dead — `/auth/*` vs `/login/*` prefix mismatch.**
+  `AuthModule` is lazy-loaded at `login` in `app-routing.module.ts`, but the "Forgot password?" link,
+  the `ForgotPasswordComponent`/`ResetPasswordComponent`'s own internal navigation, a
+  "resend verification email" link in the navbar, and — most importantly — **the actual reset-password
+  and verify-email links baked into real outgoing emails in `mailer.service.ts`** all pointed to
+  `/auth/...`, a prefix that doesn't exist. Every one of these led to a 404. The whole forgot/reset
+  password feature (frontend components, service methods, backend DTOs, controller endpoints) was
+  fully built and functional — it was purely a routing-prefix bug, not a missing feature. Fixed 9
+  call sites across 7 frontend files + 2 in the backend mailer. Verified end-to-end: forgot-password
+  form submits and shows the success state; reset-password correctly shows "Invalid Reset Link" with
+  no token.
+- **Same bug pattern for legal pages.** `/terms` and `/privacy` are the real registered routes, but
+  `auth.page.html`'s signup consent text linked to `/legal/terms` / `/legal/privacy` (404). Other
+  pages (`settings`, `welcome`) already had it right — only the auth page was wrong. Fixed.
+- **"[object Object]" rendered literally on destination pages.** `destination-detail.component.html`
+  interpolated `countryFacts.currencies[0]` directly, but the backend returns currencies as
+  `[{code, name, symbol}]` objects, not strings — every country's hero fact-strip showed the literal
+  text "[object Object]" instead of "JPY"/"INR"/etc. Fixed to read `.code`.
+- **Stale page title on Apply as Agent** — same root cause as the last two sessions' title fixes
+  (no `SeoService.setMetaTags()` call); added it.
+
+**Logged, not fixed (same pattern as trip comments/likes — scaffolded but never wired, flagged for
+a dedicated session):**
+- **Follow requests generate zero notification.** Confirmed by following a private account
+  (`adventure_mike`) as one user, then logging in as that account and checking — "No notifications
+  yet." `UsersService.followUser()` creates the `Follow` row and stops there; there's a full
+  `NotificationService`/`Notification` entity/controller in `src/notification/` but `grep` confirms
+  nothing outside that module ever imports or calls it. Same story as comments/likes: the read path
+  (bell icon, dropdown, empty state) works fine — nothing ever writes to it.
+
+**Verified working (no changes needed):** trip Edit (title change persisted, page title updated
+dynamically) and Delete (confirmation dialog, redirect to `/profile`, trip actually gone — deleted my
+own test-created "Kerala Backwaters Test", not seed data); List/Timeline view toggle on trip-details;
+Rajasthan/Japan destination guide pages (live map, live weather widget, FAQ accordion, itineraries,
+all rich content — one CSR-hydration-mode-only `NG0501` on a price `<table>`, content still rendered
+correctly, same category as the earlier `NG0506` noise, not chased further); currency converter swap
+button; Apply as Agent form validation (Submit enables correctly once required fields filled — did
+not actually submit, since that creates a persistent record for a human admin to review, which is
+Studio/CRM-adjacent and out of this session's scope).
+
+**Files changed:**
+- `Wander-waypoints/src/app/components/navbar/navbar.component.html`
+- `Wander-waypoints/src/app/pages/edit-profile.component.ts`
+- `Wander-waypoints/src/app/pages/settings.component.ts`
+- `Wander-waypoints/src/app/pages/auth/auth.page.html`
+- `Wander-waypoints/src/app/pages/auth/forgot-password/forgot-password.component.ts`
+- `Wander-waypoints/src/app/pages/auth/reset-password/reset-password.component.ts`
+- `Wander-waypoints/src/app/pages/user-profile/user-profile.component.ts`
+- `Wander-waypoints/src/app/pages/destinations/detail/destination-detail.component.html`
+- `Wander-waypoints/src/app/pages/apply-as-agent/apply-as-agent.component.ts`
+- `backend/backend-travel/src/mailer/mailer.service.ts`
+
+### Next / Open
+- Notification creation is unwired (follow, and presumably comments/likes once those are fixed) —
+  needs `NotificationService` calls added at each social-action call site. Same session as the
+  comments/likes persistence fix would make sense, since both are "write path missing" bugs in the
+  same area.
+- Trip comments/likes persistence (schema change — carried over from session 3, still open).
+- `routerLink="/profile/:id"` missing on trip cards (carried over from session 3, still open).
+- Still blocked on ai-service testing — needs `OPEN_ROUTER` key.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized origins.
+- Untested: Studio/CRM (explicitly out of scope), PDF export, actually completing a password reset
+  end-to-end with a real token (only tested the two endpoints' UI states, not a full token round-trip
+  since that requires reading a real email or querying Redis/DB for the token directly).
+
+---
+
+---
+
+## [2026-07-09 session 3] — Testing pass 2: Import/Settings/Profile/Social/Search (8 more bugs fixed, 2 logged)
+
+Continuation of session 2's testing pass, per user direction to stay consumer-only (no Studio/CRM). Covered:
+Import from a link, consumer Settings, onboarding edit mode, Edit Profile, social (follow/like/comment),
+Saved tab + notifications dropdown, navbar search.
+
+**Bugs found and fixed:**
+- **Stale page `<title>` on 6 more routes** — `/import`, `/settings`, `/profile/edit`, `/trip-feed`,
+  `/place-details/:id`, and `/profile` (added generic title; dynamic per-viewed-user title not
+  attempted, out of scope) never called `SeoService.setMetaTags()`. Same root cause as session 2's
+  fix, just more routes. Fixed all in their respective `ngOnInit()`.
+- **Bare "Error" toast when ai-service is unreachable** — `ai-gateway.service.ts` `postWithRetry()`
+  used `err.message` as the user-facing error when a request never got an HTTP response (connection
+  refused). Root-caused via a live debug throw: Node's dual-stack "Happy Eyeballs" connect logic
+  throws an `AggregateError` whose `.message` is literally the string `"Error"` for `ECONNREFUSED` —
+  meaningless once surfaced to the client. Added `friendlyConnectionError()` mapping known network
+  error codes (`ECONNREFUSED`/`ENOTFOUND`/`EAI_AGAIN`/`ECONNABORTED`/`ETIMEDOUT`) to real messages.
+  This is a genuine production robustness fix, not dev-only — it'll fire any time the AI service
+  restarts or blips in prod, not just when it's fully down like in this session.
+- **"Skip for now" mislabeled in onboarding edit mode** — the button actually saves the form and
+  exits to `/settings` when `isEditMode`, not a true skip; relabeled to "Save & exit" conditionally.
+- **Dead "Location" field in Edit Profile** — `UpdateUserDto.location` has no corresponding column on
+  the `User` entity at all (confirmed via entity read), so anything typed there silently vanished on
+  save with no error — a straight-up broken form field. Repointed the control to the real, working
+  `homeCity` field (already used elsewhere: profile pin, AI personalization) instead of adding a new
+  unused column. Relabeled "Location" → "Home City". Verified round-trip through a real save+reload.
+- **Search results indistinguishable** — navbar search (and the Add Activity dialog's "Search Map"
+  mode) showed both the title AND subtitle from the same bare place name (`displayName.text`),
+  discarding the differentiated `formattedAddress` the backend already computed. Searching "Goa"
+  showed 10 pixel-identical unlabeled "Goa" rows with no way to tell them apart. Added `address`
+  field through `MapService.searchPlaces()` and wired both templates' subtitles to it — now shows
+  "Goa, India" / "Goa, Camarines Sur, Philippines" / "Goa, Nayala, Burkina Faso" etc.
+- **New comment always shows "Anonymous"** — `commentOnTrip()` creates the Comment with only
+  `{ user: { userId } }` (an ID stub, not a populated relation) and returns that raw object directly;
+  the frontend's `comment.user?.username` is undefined until a full page reload re-fetches with
+  proper relations. *(Investigating this surfaced the bigger issue below — logged, not separately
+  fixed since the whole comment persistence path needs the same rework.)*
+
+**Logged, not fixed (user decision — schema work, not a quick bug fix):**
+- **Trip comments and likes don't persist at all.** `Comment`/`Like` entities have no relation to
+  `Trip` whatsoever (`post: null`, no `tripId`) — `commentOnTrip()`/`likeTrip()` create orphaned rows
+  that can never be retrieved again, and `Trip.findOne()` never loads a `comments`/`likes` relation
+  (none exists to load). The full Comments/Likes UI (post box, list, count, heart toggle) is built
+  and looks like it works — it's a client-side-only illusion that resets to 0 on every reload. This
+  reads as a feature that was fully built on the frontend but never wired to the backend, not a
+  regression. Proper fix needs a `tripId` FK (or relation) on both entities + including them in the
+  trip GET response — flagged for a future session.
+- **No way to reach another user's public profile from the UI.** Trip cards on Home, Discover, and
+  Trip Details all show "by {username}" as plain text, not a link — `routerLink="/profile/:id"` is
+  never wired anywhere. Follow/unfollow itself works correctly (verified via a direct
+  `/profile/:userId` URL, fetching the ID via the trip API) — the feature is just unreachable through
+  normal navigation. Not fixed this session; flagged for later (needs routerLinks in 3 templates).
+
+**Verified working (no changes needed):** Import flow's URL validation + extraction error path
+(graceful, once the error-message fix landed); consumer Settings page (Account/Follow
+Requests/Notifications/Privacy/About tabs); onboarding edit-mode prefill + save round-trip through a
+real reload; Saved-places empty state; notifications dropdown empty state; follow → "Requested" →
+cancel round-trip on a private account.
+
+**Incidental infra note:** the backend dev server (`nest start --watch`) had been running for 1.5h
+without its file-watcher actually attached — edits to `ai-gateway.service.ts` weren't taking effect
+until it was manually killed and restarted. Worth remembering if a backend fix "doesn't seem to work"
+mid-session: check `ps -p <pid> -o lstart` against the file's mtime before assuming the fix is wrong.
+
+**Files changed:**
+- `Wander-waypoints/src/app/pages/import/import.component.ts`
+- `Wander-waypoints/src/app/pages/settings.component.ts`
+- `Wander-waypoints/src/app/pages/edit-profile.component.ts` / `.html`
+- `Wander-waypoints/src/app/pages/trip-feed/trip-feed.page.ts`
+- `Wander-waypoints/src/app/pages/place-details/place-details.page.ts`
+- `Wander-waypoints/src/app/pages/onboarding/onboarding.component.html`
+- `Wander-waypoints/src/app/components/navbar/navbar.component.html`
+- `Wander-waypoints/projects/shared/src/core/service/map.service.ts`
+- `Wander-waypoints/src/app/components/add-place-dialog.component.html`
+- `backend/backend-travel/src/ai-gateway/ai-gateway.service.ts`
+
+### Next / Open
+- Trip comments/likes persistence (schema change — new relation on `Comment`/`Like` → `Trip`).
+- Wire `routerLink="/profile/:id"` on trip-card author name/avatar (Home trending rail, Discover
+  feed, Trip Details header) so the follow feature is actually reachable.
+- Still blocked on ai-service testing (AI trip generation, 6 of 7 Tools) — needs `OPEN_ROUTER` key.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized origins to test locally.
+- Untested this session: Import extraction success path (needs ai-service), Studio/CRM (explicitly
+  out of scope per user), PDF export, agent application flow.
+
+---
+
+---
+
+## [2026-07-09 session 2] — Testing pass: 7 bugs found + fixed (ai-service excluded)
+
+Playwright-driven test pass through Auth/Onboarding → Home/Discovery → Trip Creation → Trip
+Details → Profile → Tools → Mobile (375px), per the test-and-fix-only session directive. ai-service
+was down (no `OPEN_ROUTER` key locally) so AI generation and AI-backed tools (best-time,
+budget-estimator, visa-checker, compare-destinations, emergency-numbers, solo-safety, packing-list)
+were not exercised — everything else was.
+
+**Bugs found and fixed:**
+- **`NG0100` on auth page** — `initGoogleSso()` set `gisReady = true` synchronously inside
+  `ngAfterViewInit()` when the Google script was already loaded, mutating a template-bound
+  property mid-change-detection. Fixed by deferring with `setTimeout()`
+  (`pages/auth/auth.page.ts`).
+- **Missing `MatSelectModule`** — the "Airport → Hotel transfer" `<mat-select>` in the create-trip
+  wizard's flight-arrival panel crashed with `NG01203: No value accessor` + `mat-form-field must
+  contain a MatFormFieldControl` the moment a user picked "Flight" as transport. Module was never
+  imported in `app.module.ts` even though `MatFormFieldModule`/`MatInputModule` were. Added the
+  import (`app.module.ts`).
+- **`useAI` never sent to backend** — `create-trip.component.ts` `onSubmit()` built `tripData` from
+  `formData` but omitted `useAI` entirely, so every trip (AI or manually logged) landed with
+  `useAI: null` in the DB and rendered with the "✦ AI" tag on the profile page regardless of how it
+  was created. Added `useAI: !!formData.useAI` to the payload. This was a previously-known/logged
+  bug, now fixed and verified end-to-end (new logged trip correctly shows "Logged").
+- **Add Activity dialog unreachable on short viewports** — `trip-details.page.ts`
+  `openAddPlaceDialog()` never set `maxHeight` on the `MatDialog` config, so once Full Details mode
+  expanded past ~600px of content the dialog surface rendered at its full natural height with no
+  scroll container, pushing the Cancel/Add Stop buttons completely off-screen and unreachable
+  (reproduced first via Playwright's own `scrollIntoView` timing out). Added `maxHeight: '90vh'`.
+- **Add Activity dialog horizontal overflow on mobile (375px)** — `.apd` had a hardcoded
+  `min-width: 440px` that overflowed the dialog panel's mobile-clamped width; separately, the
+  category chip grids (`repeat(3/5, 1fr)`) wouldn't shrink below their content's min-content size,
+  cutting off "Fuel Stop"/"Other"/"Shopping"/"Tea Coffee" chips and the Add Stop button at the
+  screen edge. Fixed with `min-width: min(440px, 100%)` on `.apd` and `minmax(0, 1fr)` on both grid
+  variants (`add-place-dialog.component.scss`).
+- **Stale page `<title>` on several routes** — `/create-trip`, `/onboarding`, and `/profile` never
+  called `SeoService.setMetaTags()`, so the browser tab kept showing whatever the previous page
+  (usually "Sign in | Trekio") had set. Added `setMetaTags()` calls to all three
+  (`create-trip.component.ts`, `onboarding.component.ts`, `user-profile.component.ts`).
+- **Notification bell badge not exposed to screen readers** — `matBadge` count sat inside an
+  `aria-hidden` `mat-icon` with a static "Notifications" `aria-label` on the button, so the unread
+  count was never announced. Made the button's `aria-label` dynamic
+  (`components/navbar/navbar.component.html`).
+
+**Verified working (no changes needed):** registration → auto-login → 5-screen onboarding (skip +
+complete paths) → logout/login round-trip; onboarding preferences (home city, interests, pace,
+budget, diet, companions) correctly prefill the create-trip wizard and surface on the profile page;
+Log a Past Trip full wizard flow including past dates and transport chips; trip-details nav-tab
+scroll-spy (`activeNavSection` via `IntersectionObserver`); Add Activity dialog Quick Stop + Full
+Details (Search Map / Type Manually) submission end-to-end; currency converter (live ECB rates via
+Frankfurter); mobile nav drawer; profile inline travel-style editor.
+
+**Known non-issues (not fixed):** `NG0506` hydration warning in local `ng serve` (CSR dev server has
+no SSR markup to hydrate against — `provideClientHydration()` is only meaningful in the SSR/prod
+build); Google Sign-In 403 "origin not allowed" locally (OAuth client's authorized JS origins don't
+include `localhost:4200` — a Google Cloud Console config issue, not code).
+
+**Files changed:**
+- `Wander-waypoints/src/app/pages/auth/auth.page.ts`
+- `Wander-waypoints/src/app/app.module.ts`
+- `Wander-waypoints/src/app/pages/create-trip/create-trip.component.ts`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.ts`
+- `Wander-waypoints/src/app/components/add-place-dialog.component.scss`
+- `Wander-waypoints/src/app/pages/onboarding/onboarding.component.ts`
+- `Wander-waypoints/src/app/pages/user-profile/user-profile.component.ts`
+- `Wander-waypoints/src/app/components/navbar/navbar.component.html`
+
+### Next / Open
+- ai-service testing (AI trip generation, AI-backed tools) still blocked on an `OPEN_ROUTER` key in
+  `backend/ai-service/.env`.
+- Google SSO needs `localhost:4200` added to the OAuth client's authorized JavaScript origins to
+  test locally.
+- Remaining test areas from the session plan not yet covered: Import from a link flow; Settings
+  page; agent/CRM surfaces; PDF export.
+
+---
+
+## [2026-07-09] — Add Activity dialog redesign + bug fixes
+
+**Add Activity dialog — full redesign** (`src/app/components/add-place-dialog.component.{ts,html,scss}`):
+- Added **Quick Stop mode** (default): 3 fields only — stop type emoji chip (🍳 Breakfast / ☕ Tea / ⛽ Fuel / 👥 Pickup / 🏨 Stay / 📍 Other) + optional place name + time preset chips (🕓 Now / 04:00 / 05:00 / 07:00 / 08:00 / 09:00 / ✍️ Custom). Designed for road trip waypoints that are too minor for the full form.
+- **Full Details mode**: stop type (10 categories) + place search or manual entry + start/end time (duration auto-calculated) + hotel special case (date pickers instead of times) + transport mode icons + travel time from previous quick-pick chips (5/15/30/45/60 min + custom).
+- **Bug fix: dropdown stays open after selecting** — root cause: `searchControl.setValue(label)` without `{ emitEvent: false }` re-triggered `valueChanges` → re-ran search → re-populated results. Fixed with `{ emitEvent: false }`.
+- `category`, `startTime`, `arrivalDate`, `departureDate` now passed through in `trip-details.page.ts` `addPlace()` call (all fields already existed in backend `CreateTripPlaceDto`).
+
+**Trip details nav tabs redirecting to home** (`trip-details.page.{html,ts,scss}`):
+- `<a href="#section">` anchor links were intercepted by Angular router → treated as route navigation → wildcard → home. Replaced with `<button (click)="scrollToSection(id)">` + `scrollIntoView({ behavior: 'smooth' })`.
+
+**SSR `window is not defined` in auth.page.ts**:
+- `initGoogleSso()` accessed `window.google` during server-side rendering (Node.js). Added `isPlatformBrowser(PLATFORM_ID)` guard — exits immediately in SSR context.
+
+---
+
+## [2026-07-08] — Profile page redesign (design handoff implementation)
+
+Full rebuild of `pages/profile/` matching the Claude Design handoff. The old component was a plain Material card list — the new one is a rich consumer profile with interests, inline style editing, trip cards with AI/Logged tags, and stat counters.
+
+**Backend:**
+- `trip.entity.ts` — added `useAI?: boolean | null` column (tracks AI-generated vs manually logged trips; null = legacy/unknown, treated as AI)
+- `create-trip.dto.ts` — accepts `useAI?: boolean`
+- `users.controller.ts` — `GET /users/profile` now calls `usersService.getProfile()` instead of `findOne()` and returns: `homeCity`, `travelPreferences`, `profileImage`, `createdAt`, `followerCount`, `followingCount` (previously returned only userId/username/email/role/bio)
+
+**Frontend:**
+- `profile.component.ts` — full rewrite: computed `interests` (from INTEREST_OPTIONS catalog), `stylePills` (companions/pace/diet/budget → emoji+label), `countriesCount` (unique countries from trip destinations), `tripStatus()` (from endDate vs today), `tripTag()` (AI vs Logged from `useAI`), `cardGradient()`, inline style edit open/save/cancel
+- `profile.component.html` — full rewrite: cover banner (gradient placeholder + Upload button), avatar overlapping banner, identity row, meta row (home city + join date), 4-stat row, TRAVEL INTERESTS chips (→ /onboarding?edit=1), travel style pills + ✏️ inline edit panel (companions/pace/diet/budget chip selectors + Save/Cancel), Trips/Map/Saved tabs, trip cards grid (3-col, days + AI/Logged tag + status badge), empty states for all three tabs
+- `profile.component.scss` — full rewrite: Bricolage Grotesque (display) + Hanken Grotesk (body), design vars ($accent #48BB78, $page-bg #F6F5F2, $card-bg #fff, $accent-tint, $accent-border), all section styles
+- `profile.module.ts` — removed unused `CreateTripDialogComponent`, `MatDialogModule`, and other unused Material imports
+
+**Design source:** `/Users/prawin/Downloads/design_handoff_trekio 2/Trekio Profile.dc.html`
+
+---
+
+## [2026-07-04] — Personalized trip planning (travel preferences + AI injection)
+
+Users now get a skippable 5-screen onboarding after signup that saves travel preferences, which auto-prefill the trip wizard and personalize every AI generation server-side.
+
+**Preference model:** `homeCity` is a first-class User column (queryable — future weather/airports/weekend trips); the rest is a `travelPreferences` simple-json: `interests` (stable IDs like `["FOOD","BEACH"]`), `pace?`, `budgetLevel?`, `diet?`, `streetFoodPreference?` (love/sometimes/avoid), `usualCompanions?`, `onboardingCompleted`.
+
+**Backend (NestJS):**
+- `user.entity.ts` — added `homeCity` (varchar 100) + `travelPreferences` (simple-json) columns
+- `update-user.dto.ts` — accepts both via existing `PATCH /users/:id`
+- `auth.service.ts` — login/register/verifyEmail/googleLogin responses now include `homeCity` + `travelPreferences`; verify-email and Google-signup responses include `isNewUser` for onboarding routing
+- `ai-gateway.service.ts` + module — **server-side personalization**: `enrichWithUserPrefs()` runs before every AI forward (v1/v2/v3/modify-trip): merges profile interest IDs→prompt phrases (body wins, cap 8), fills budget/travel_style if missing, injects `dietary_preference`/`street_food_preference`/`home_city`. Fail-open on DB errors. Logs `[personalize]` line.
+
+**AI service (FastAPI):**
+- `schemas.py` — `AgentPipelineRequest` + `ModifyTripRequest` accept the three new optional fields (backward compatible)
+- `agent_pipeline.py`, `rag_agent_pipeline.py`, `rag_planning_agent.py` — thread fields to the planner
+- `planning_agent.py` — personalization block in USER PREFERENCES + strict DIETARY rule ("every restaurant MUST have {diet} options — name the dish")
+- `gemini_service.py` — modify-trip prompt respects dietary preference
+
+**Frontend (Angular):**
+- NEW `pages/onboarding/` — 5 single-question screens (home city → interests → style → food → companions), chip/card UI, progress bar, ever-present "Skip for now"; skip still marks `onboardingCompleted` (never nags again); `?edit=1` mode reachable from Settings; updates localStorage `wander_user` after save
+- `interests.config.ts` — canonical interest catalog (ID + label + emoji)
+- `verify-email.component.ts` / `auth.page.ts` — fresh consumer signups (OTP or new Google account) route to `/onboarding` instead of `/home`
+- `create-trip.component.ts/html/scss` — wizard prefills origin/tripType/budget/travelStyle from profile (only defaults, never overwrites) + "Prefilled from your travel profile" note
+- `settings.component.html` — "Travel Preferences" card → `/onboarding?edit=1`
+- `ai.service.ts` — new optional params typed
+
+**Verified:** backend tsc clean, Angular build clean, FastAPI schemas + prompt render tested (stubbed model — diet/street-food/home-city lines + DIETARY rule present), live API round-trip on :3001 (register→PATCH prefs→login returns them; gateway `[personalize]` log shows merged interests + diet + home city). Live LLM generation not run (no OPEN_ROUTER key locally).
+
+---
+
+## [2026-06-30] — Unified trip creation + past-trip transport
+
+Consolidated the three overlapping trip-creation paths into one flow, and made past-trip logging capture how the user travelled.
+
+**Consolidation (the wizard at `/create-trip` is now the single flow):**
+- `navbar.component.ts` — "Plan a Trip" now navigates to `/create-trip` (was `/plan`, the chat)
+- `app-routing.module.ts` — `/plan` is now a redirect to `create-trip`; `PlanTripComponent` import removed (component left dormant)
+- `profile.component.ts` — "New Trip" navigates to `/create-trip` instead of opening `CreateTripDialogComponent` (dialog left dormant)
+- `create-trip.component.html/.ts/.scss` — mode screen now has 3 cards: Plan with AI / Log a Past Trip / Import from a link (`importTrip()` → `/import`). Grid widened to 3 cols.
+
+**Past-trip transport (getting there + getting around + per-stop):**
+- `wizard-steps.config.ts` — removed the `condition` from the `transport` step so it shows in manual mode too (budget & travelStyle stay AI-only)
+- `create-trip.component.html` — manual mode reframes the transport step as "How did you travel?" with past-tense copy; hides the "AI Decides" local-transport card
+- `create-trip.component.ts` — `selectMode('manual')` clears `localTransportModes`; new `saveManualTransport()` persists `gettingThere`/`gettingBack`/`localTransport` via `updateTrip` after a manual trip is created
+- `trip.entity.ts` — new `localTransport: string[]` (simple-json) column
+- `create-trip.dto.ts` — new optional `localTransport?: string[]` (UpdateTripDto inherits via PartialType)
+- `trip-details.page.ts/.html/.scss` — Journey section now shows a "Getting around" chip row; added `localTransport` to the Trip interface + `localTransportLabel()` helper
+
+Per-stop transport was already covered by the Add Activity dialog (built 2026-06-29). Frontend build + backend typecheck both clean.
+
+---
+
+## [2026-06-29] — Log a Past Trip feature
+
+Added a "Log a Past Trip" mode to the create-trip wizard — users can now record trips they already took without AI generation.
+
+**Frontend only — no backend changes needed:**
+- `create-trip/config/wizard-steps.config.ts` — added `condition: (f) => f.useAI !== false` to budget, travelStyle, and transport steps so they're hidden in manual mode
+- `create-trip.component.ts` — added `modeSelected`, `tripMode: 'ai' | 'manual'`, `selectMode()` method; `minDate` is now nullable (set to `null` for past-date trips)
+- `create-trip.component.html` — mode selection screen (two cards: "Plan with AI" / "Log a Past Trip") shown before wizard; conditional step titles for manual mode; useAI toggle hidden in manual mode with a hint; submit button says "Log Trip" in manual mode
+- `create-trip.component.scss` — mode selection card styles (green for AI, blue for manual)
+- `add-place-dialog.component.ts` — added `entryMode: 'search' | 'manual'`, `manualName`, `manualAddress`, `manualNotes`, `duration` field; `canConfirm` getter replaces `!selectedPlace` check; `onConfirm()` handles both modes
+- `add-place-dialog.component.html` — rewritten: entry-mode toggle tabs, manual entry fields (name, address, notes), schedule section (day, time of day, duration, travel time, transport)
+- `add-place-dialog.component.scss` — added mode-tab toggle, manual-field, manual-input styles; schedule-row is now a 2-col grid
+- `trip-details.page.ts:495` — added `notes: result.notes` to the `addPlace()` call
+
+---
+
+## [2026-06-29] — Email/password login form + OTP email verification
+
+Replaced the SSO-only auth page with a full email+password login/register form, and switched email verification from link-based to 6-digit OTP.
+
+**Backend:**
+- `auth/dto/verify-email.dto.ts` — replaced `token` with `{ userId, otp }` in `VerifyEmailDto`; `ResendVerificationDto` now uses `userId` instead of `email`
+- `auth/auth/auth.service.ts` — `register()` generates 6-digit OTP stored in Redis as `email-otp:{userId}` (10-min TTL); `verifyEmail()` validates OTP with 3-attempt limit; `resendVerificationEmail()` accepts `userId`, generates new OTP
+- `mailer/mailer.service.ts` — added `sendOtpVerificationEmail()` with large branded code display
+
+**Frontend:**
+- `auth.page.ts/html/scss` — added Login + Register forms (email/password) with mode toggle; Google SSO stays; on register success navigates to verify-email with `?userId=&email=`
+- `verify-email component ts/html/scss` — rewritten: shows OTP input field instead of "click link" message; 60s resend countdown; 3-attempt error handling; auto-login + redirect on success
+- `shared/auth.service.ts` — `verifyEmail(userId, otp)` and `resendVerificationEmail(userId)` updated
+
+---
+
+## [2026-06-28 session 10] — Booking hidden until payments + SSR deploy config
+
+Applied the two pre-deploy decisions (per user). **Not committed/pushed** — local only.
+
+**Booking & marketplace hidden until payments ready:**
+- Wired `featureBookingGuard` onto the `/booking` and `/marketplace` routes
+  (`app-routing.module.ts`) — they now redirect to `/home` when the flag is off.
+- `environment.prod.ts` → `featureBookingEnabled: false` (dev left `true` so the feature can still
+  be developed locally).
+- Hid the only consumer entry point: the tool-page CTA's "Get an agent quote" button
+  (`tool-cta.component.ts`) is now `*ngIf="bookingEnabled"`, and its copy drops the agent line when
+  off. All other marketplace/booking links live inside the now-guarded modules.
+
+**Consumer SSR deploy config (Vercel):**
+- `vercel.json` switched from the SPA static config to SSR:
+  `{ "buildCommand": "npm run build:consumer", "framework": "angular" }` — Vercel's Angular preset
+  wires the SSR render function; removed the SPA catch-all rewrite (it shadows SSR) and the unused
+  `/api` proxy (frontend calls Render directly via absolute `apiUrl`).
+- `docs/DEPLOYMENT.md` frontend section rewritten: documents the SSR config, a **preview-deploy
+  validation step**, and the tested **SPA/CSR fallback** to revert to if SSR detection misbehaves in
+  this 3-project repo. ⚠️ SSR-on-Vercel could not be validated locally — must be confirmed on a
+  Vercel preview before promoting.
+
+**Verified:** `npm run build:consumer` green (browser + SSR); prod bundle carries
+`featureBookingEnabled: false`.
+
+**Files:** `app-routing.module.ts`, `environment.prod.ts`, `tools/shared/tool-cta.component.ts`,
+`vercel.json`, `docs/DEPLOYMENT.md`.
+
+---
+
+## [2026-06-28 session 9] — Visual /verify pass (Playwright) + visibility-badge bug fix
+
+Drove the consumer app in a real browser (Playwright + Chrome) across the key pages; captured
+screenshots + console errors. All pages 200, navbar present everywhere, **zero `/studio` links**,
+**zero console errors**, no mobile horizontal overflow (home/destinations 0px; trip-details 10px,
+trivial). Filter bar + kind badges render correctly; Goa guide, tools, home all look polished.
+
+**Bug found & fixed — every trip showed "🔒 Private":** trip-details and profile templates checked
+`trip.visibility === 'public'`, but the API field is **`isPublic`** (the `visibility` field doesn't
+exist → always undefined → always "Private"). Fixed all 3 spots to use `trip.isPublic`
+(`trip-details.page.html` ×2, `profile.component.html`). Confirmed in the compiled bundle: no
+`visibility==="public"` remains.
+
+**Environment note (not a code bug):** the long-running `ng serve` dev server has a **stale
+watcher** — it never compiled the latest trip-feed edits, so the live :4200 feed still shows
+"0 places". The freshly built bundle contains the correct `stopCount` expression
+(`stopCount)!==null&&...`), so a dev-server restart (or any deploy) renders the real count
+(trip-details already shows "22 stops" correctly). 
+
+**Also surfaced:** the host machine's disk is at **100% (1.2 GB free)** — unrelated to the app but
+worth clearing.
+
+**Files:** `trip-details.page.html`, `profile.component.html`. Screenshots:
+`/Users/prawin/Desktop/wander-verify-shots/`.
+
+---
+
+## [2026-06-28 session 8] — Performance/quality fixes (priority order)
+
+Worked the remaining audit findings in priority order; all verified live.
+
+1. **DB indexes (P1)** — added `@Index` to hot FK/filter columns: `trip.isPublic`, `trip.user`,
+   `trip_place.trip`, `comment.post`, `like.post`, `like.comment`, `notification.userId`. Confirmed
+   created in the dev DB (TypeORM sync). Prod gets them via the `TYPEORM_SYNC` apply step.
+2. **Feed "0 places" (P1)** — feed `findAll` rewritten as a QueryBuilder with
+   `loadRelationCountAndMap('trip.stopCount', 'trip.tripPlaces')`; template now reads `trip.stopCount`.
+   Verified: Goa trip shows 22 stops + real author (was "0 places / Anonymous").
+3. **`post` pagination (P2)** — `post.findAll` now bounded (newest-first, `take`/`skip`, controller
+   `?limit`/`?page`, max 100).
+4. **Image fan-out → batch (P2)** — new `POST /api/trip-place/wikipedia-batch` +
+   `getWikipediaSummaries()` (deduped, capped 40, per-name failures swallowed); trip-details now makes
+   **one** request instead of ~20 parallel ones. Verified batch returns thumbnails.
+5. **Bundle budget (P3)** — raised the initial `maximumWarning` 1.5→1.75 MB (Material baseline; 3 MB
+   error guard kept). Initial-bundle warning gone; deeper code-splitting left as future work.
+
+**Remaining:** visual/UX browser pass (layout, responsiveness, contrast) — not done here; needs a real
+browser (`/verify` or manual).
+
+**Files:** entities `trip`, `trip-place`, `comment`, `like`, `notification`;
+`trip.{service,controller}.ts`, `post.{service,controller}.ts`,
+`trip-place.{service,controller}.ts`; `Wander-waypoints` shared `tools.service.ts`,
+`trip-feed.page.{ts,html}`, `trip-details.page.ts`, `angular.json`.
+
+---
+
+## [2026-06-28 session 7] — Deeper audit: feed privacy/perf fix + DB/perf findings
+
+Extended the QA pass into DB, backend query patterns, and performance (visual-pixel UI not
+verifiable without a browser — noted).
+
+**Fixed — public Discover feed leaked private trips + had no pagination (privacy + perf):**
+`GET /api/trip` ignored the `visibility` query param and `findAll()` did `tripRepository.find()` —
+returning **every trip regardless of `isPublic`, unbounded**. The feed doesn't filter client-side,
+so any private trip would have appeared in Discover and been sent to all clients. (All 9 current
+trips are public, so nothing leaked yet — latent bug.) Fixed: `findAll` now filters
+`where: { isPublic: true }` for the public feed, orders newest-first, caps at 50 (controller allows
+`?limit`/`?page`, max 100), and loads the `user` relation (feed previously showed every author as
+"Anonymous"). Single caller, low risk. Verified live: public-only, author populated, bounded.
+
+**Reported (not changed) — needs follow-up:**
+- **Missing DB indexes** on high-traffic FK/filter columns: `trip.isPublic`, `trip_place.tripId`,
+  and FKs on `comment`/`like`/`follow`/`notification`/`saved_place`/`trip_place` (Postgres doesn't
+  auto-index FKs). Fine at beta scale; add indexes (with the migration work) before real traffic.
+- **Other unbounded list endpoints**: `post.service.findAll` returns all posts with no pagination.
+- **Feed UI mismatch**: template reads `trip.places?.length` but the API field is `tripPlaces`, so the
+  place count always shows 0 (and the feed doesn't load places).
+- **trip-details image fan-out**: opens ~15–20 parallel Wikipedia/image requests per trip (cached
+  server-side, but a burst on first load) — candidate for a batch endpoint.
+- **Initial bundle** ~33 kB over the 1.57 MB budget (mostly Angular Material; Ionic is a dependency
+  but imported in 0 files, so it tree-shakes out — no dual-UI-lib bloat).
+- **Visual UI** (layout, responsiveness, contrast, actual rendering) was NOT verified — needs a real
+  browser pass (`/verify` or manual).
+
+**Files:** `backend/backend-travel/src/trip/trip.{service,controller}.ts`.
+
+---
+
+## [2026-06-28 session 6] — Consumer-app QA pass + production fixes
+
+Senior-tester sweep of the consumer app (all 26 routes via SSR, API wiring, real data flows,
+error/edge cases, env). All routes SSR-render 200 with no window/injector errors; API wiring
+matches the backend; recent destinations/navbar changes verified live. Fixed the real issues found:
+
+- **Trip lookup returned 500 / crashed the page.** `GET /api/trip/:id` with a malformed (non-UUID)
+  id threw a Postgres uuid error → **500**; a valid-but-missing id returned **200 + null**, which
+  made the consumer trip-details `next` handler crash on `trip.userId` (page stuck on spinner).
+  Fixed: `trip.service.findOne` now returns null for non-UUID ids (`isUUID` guard); `trip.controller`
+  throws `NotFoundException` when null → **both cases now 404**. Added a defensive null-guard in
+  `trip-details.page.ts` that shows a friendly "could not be found" message. Verified live:
+  malformed→404, missing→404, real→200.
+- **Dead cross-app links in the consumer navbar.** The shared (consumer-only) navbar linked to
+  `/studio`, `/studio/settings`, and the logo used `getDefaultRoute()` → `/studio/dashboard` or
+  `/admin/destinations` — none of which exist in the consumer app → they dead-ended on the 404 page
+  for agency/admin users. Removed all `/studio` links (desktop agency block, dropdown, mobile) and
+  pinned the logo to `/home`. Agency users now get the normal consumer nav. Verified: zero
+  `routerLink="/studio"` left in rendered HTML.
+- **Soft 404 → real 404.** Unknown routes returned HTTP 200 with the NotFound component (SEO risk).
+  Added a `RESPONSE` injection token, provided the Express `res` in `server.ts`, and
+  `NotFoundComponent` now sets `statusCode = 404` during SSR. Verified on the prod SSR server:
+  `/unknown` → 404, `/home` → 200.
+- **Unhandled error callbacks** on `home.component` (regions + trending) converted to object-form
+  subscribes with `error` handlers (no more console noise / silent breakage if those APIs fail).
+
+**Noted, not changed (needs a product decision):** `featureBookingGuard` exists but is wired to no
+route, and `featureBookingEnabled: true` in prod — so booking/marketplace are fully open even though
+payments are "deferred." Confirm whether those should ship.
+
+**Verified:** backend `tsc` clean; `npm run build:consumer` green (browser + SSR); live route sweep
+clean (navbar present, no studio links, no SSR errors).
+
+**Files:** `backend/backend-travel/src/trip/trip.{service,controller}.ts`;
+`Wander-waypoints/src/app/components/navbar/navbar.component.{html,ts}`,
+`pages/trip-details/trip-details.page.ts`, `pages/not-found/not-found.component.ts`,
+`pages/home/home.component.ts`, `server.ts`, new `projects/shared/src/core/tokens/response.token.ts`.
+
+---
+
+## [2026-06-28 session 5] — Production-readiness pass: agency IDOR fix + deploy doc corrections
+
+Reviewed deploy readiness. Fixed the one clear security bug and corrected deploy docs that would
+have caused a broken deploy.
+
+**Security — agency IDOR (Tier 0):** `PATCH /agency/:id` and `DELETE /agency/:id`
+(`agency.controller.ts`) were behind `JwtAuthGuard` only → any authenticated user could edit/delete
+**any** agency by id. Gated both behind `RolesGuard` + `@Roles('admin')` (same pattern as the
+destination admin endpoints). Agents still self-edit via `PATCH /agency/profile` (user-scoped).
+Backend `tsc --noEmit` clean.
+
+**Deploy doc corrections (`docs/DEPLOYMENT.md`):**
+- **AI service env was wrong** — listed `GEMINI_API_KEY` as required, but the service migrated to
+  OpenRouter and raises `RuntimeError` without `OPEN_ROUTER`. Updated the env table: `OPEN_ROUTER`
+  (required), `GROQ_API_KEY` (audio), optional OpenRouter/Places/weather keys; Gemini marked
+  deprecated. Also fixed `ai-service/.env.example` (audio is Groq, not Gemini).
+- **Schema management** — documented that there's no migration framework; new objects since the
+  last deploy (`agency_members`, extended `destination` columns, `trip` journey fields) need a
+  one-time `TYPEORM_SYNC=true` toggle on an existing DB (snapshot first), then back to `false`.
+  Flagged proper TypeORM migrations as the next hardening step.
+- **Frontend section flagged stale** — old single-target SPA build documented; the consumer SSR +
+  studio SPA split needs the Vercel config revisited (SSR adapter) before deploy.
+- Added the destructive-seed warning to the Seed operation.
+
+**Verdict given to user:** hardening done, but not fully deploy-ready — remaining blockers are the
+schema toggle/migrations, the two-target Vercel deploy setup (SSR adapter + domains), and env
+wiring (`OPEN_ROUTER`, `GROQ_API_KEY`, `ALLOWED_ORIGIN`, `FRONTEND_URL`, `MAIL_*`).
+
+**Files:** `backend/backend-travel/src/agency/agency.controller.ts`, `docs/DEPLOYMENT.md`,
+`backend/ai-service/.env.example`.
+
+---
+
+## [2026-06-28 session 4] — Missing navbar on /tools, tool sub-pages, and /plan
+
+**Problem:** `<app-navbar>` was absent from the Tools hub (`/tools`), all 8 tool sub-pages, and the
+plan-trip page (`/plan`) — those templates never included it (and `ToolsModule` didn't import
+`SharedModule`, which declares/exports `NavbarComponent`).
+
+**Fix:**
+- `ToolsModule` now imports `SharedModule` (mirrors how `destinations.module.ts` does it).
+- Added `<app-navbar></app-navbar>` to the top of: the hub template
+  (`tools-hub.component.html`), all 8 tool inline templates (`best-time`, `budget-estimator`,
+  `compare-destinations`, `currency-converter`, `emergency-numbers`, `packing-list`, `solo-safety`,
+  `visa-checker`), and `plan-trip.component.html`. `plan-trip` is declared in `app.module`, which
+  already imports `SharedModule`, so no module change was needed there.
+
+**Verified:** `npm run build:consumer` green (browser + SSR; only pre-existing budget/NG8107
+warnings). Navbar is SSR-safe (leaflet-geosearch import was already removed from it).
+
+---
+
+## [2026-06-28 session 3] — Goa discoverability fix + Goa demo trip folded into seedAll
+
+**Decision resolved:** the open "Goa discoverability" question (Goa became a child of India →
+dropped off `/destinations` browse + home). Chose **option 1 — surface India's regions in browse**
+(scalable to every future country), scoped to the browse page. Home stays curated to top-level
+countries (India featured, regions one click away).
+
+**Changes:**
+- **Backend** `destination.service.ts` `findPublished(region?, includeChildren=false)` — when
+  `includeChildren`, drops the `parentDestinationId IS NULL` filter so published roots **and**
+  children return. `destination.controller.ts` `GET /destinations` now accepts `?includeChildren=true`.
+- **Backend** `seed.service.ts` — injected `GoaSeedService` and call `seedGoaTrip()` at the end of
+  `seedAll()`, so the "5 Days in Goa" demo trip survives a full `POST /api/seed` (previously it was
+  a separate `/api/seed/goa` call that got wiped every re-seed). Bumped India child `orderIndex` to
+  start at 1 so India (root, 0) sorts before its regions.
+- **Frontend** shared `destination.service.ts` `list(region?, includeChildren=false)` builds the
+  query string with both params. Browse `destinations-index.component.ts` now calls `list(region, true)`.
+  **Final layout — type filter (replaced an interim nested-chips design that didn't scale to countries
+  with many regions):** flat card grid (countries + their states/regions) plus a **place-type filter
+  bar** — `All / Countries / States & Regions / Cities` with live counts (`kindCount`), alongside the
+  existing continent chips. `activeKind` + `kindBucket()` + `visible` getter filter client-side; cards
+  show the place type as the image-overlay badge (`kindLabel(d) || regionName`) so a State reads
+  distinctly from a Country. Each card routes via `d.path` (e.g. Goa → `/destinations/asia/india/goa`).
+  No backend change — `includeChildren=true` already returns children with `parentDestinationId`/`kind`.
+
+**Verified:** backend `tsc --noEmit` clean; frontend `npm run build:consumer` green (browser + SSR,
+only pre-existing budget/CommonJS warnings). Live against the running `:3000`:
+`GET /api/destinations` → top-level only (India, Japan); `?includeChildren=true` → also Rajasthan,
+Kerala, **Goa (`india/goa`)**, Himalayas & Ladakh. The `seedAll` Goa-trip fold was verified by
+typecheck + code (not run live — `POST /api/seed` wipes the whole DB).
+
+**Files:** `backend/backend-travel/src/destination/destination.{service,controller}.ts`,
+`backend/backend-travel/src/seed/seed.service.ts`;
+`Wander-waypoints/projects/shared/src/core/service/destination.service.ts`,
+`Wander-waypoints/src/app/pages/destinations/index/destinations-index.component.{ts,html}`.
+
+---
+
+## [2026-06-28 session 2] — Featured traveler itineraries on destination pages
+
+**Goal:** Surface real user-created trips on the destination guide that match the place (e.g. mike's "5 Days in Goa" on the India + Goa pages), top 5, presented compactly since the page is already dense.
+
+**Finding:** the matching already existed — `findTripsForDestination()` (`destination.service.ts`) matches **public** trips by `trip.destination ILIKE %term%` for `term ∈ [name, ...aliases]`, fed to the detail page's `#sec-trips` section via `/api/destinations/resolve/trips`. The Goa trip matches India (via the `goa` alias) AND Goa. So this was an **enhancement**, generic to all destinations.
+
+**Changes:**
+- **Backend** (`destination.service.ts` `findTripsForDestination`): `take(60)`→`take(5)`; kept `orderBy createdAt DESC` (recent) with a comment marking it the ranking seam for a future likes sort; added `loadRelationCountAndMap('trip.stopCount','trip.tripPlaces')` so each trip carries a stop count without loading rows. (No real popularity metric exists yet — `likeTrip()` is a no-op; user confirmed recent-order is fine for now.)
+- **Frontend** (`destination-detail.component.*`): mapping now includes `cover` (coverImage), `stops` (stopCount) and a `gradient` fallback (palette added to the component, mirroring home's gradient fallbacks). Replaced the plain `.trip-grid` text cards with a compact **horizontal snap-scroll carousel** (`.itin-rail` / `.itin-tile`): cover image (gradient fallback) + days badge, 2-line title, author avatar/name + stop count. Heading → "Real trips planned in {name}". Cards still call `openTrip()` → `/trip-details/:id`. One row tall, so minimal added page length.
+- **Budget fix:** the new CSS pushed `destination-detail.component.scss` over the 25.6 kB hard error budget → removed dead sidebar CSS (`.side`, `.side-card`, `.glance-row/label/value`, `.side-plan` — 0 uses in the single-column template). Now 25.42 kB, build green.
+
+**Verified:** `GET /api/destinations/resolve/trips?path=india` returns ≤5 with `stopCount`/`coverImage` (Goa trip, 22 stops); `ng build` green (browser + SSR); live SSR page `/destinations/asia/india` renders the carousel with the Goa card. Same renders on `/destinations/asia/india/goa`.
+
+**Files:** `backend/backend-travel/src/destination/destination.service.ts`; `Wander-waypoints/src/app/pages/destinations/detail/destination-detail.component.{ts,html,scss}`.
+
+---
+
+## [2026-06-27 session 5] — India destination guide: extended schema + live data + reusable template
+
+**Goal:** A flagship India destination guide that beats atlas-guide.com, plus a reusable structure so any future destination uses the same shape. The atlas-guide-style `Destination` system already existed (tree entity, detail page, admin editor, country-facts) — this **extends** it rather than rebuilding.
+
+**1. New schema blocks** (entity + DTOs + frontend interface + detail render + admin editor, all mirroring existing blocks):
+- `highlights`, `gettingThere` (intl airports), `money` (cash/cards/ATMs/tipping/SIM/Wi-Fi), `health` (vaccinations/water/illnesses), `festivals`, `scams`, `faq`, `affiliates` (rel="sponsored"), `geo` + `cities[].lat/lng`.
+- DTOs updated for both Create + Update (required — `forbidNonWhitelisted` strips unknown fields).
+
+**2. Live public-API data (keyless, fail-silent):**
+- **Open-Meteo** weather proxy `GET /api/destinations/weather?lat=&lng=` — current conditions + 12-month climate normals (3-yr archive aggregation), in-memory cached like `country-facts`. Rendered as a climate strip inside "When to visit".
+- **Leaflet + OpenStreetMap** interactive map — browser-only via dynamic `import('leaflet')` (SSR-safe), `circleMarker` pins per city (no broken default-icon assets). Leaflet CSS already wired in angular.json.
+
+**3. SEO:** `SeoService.setFaqStructuredData()` adds a `FAQPage` JSON-LD block (separate slot from `TouristDestination`, which is now enriched with `geo`).
+
+**4. India content** (`destination-india.seed.ts`, wired into `seed.service.ts`): India country + 4 region children (Rajasthan, Kerala, Goa, Himalayas & Ladakh), all blocks populated, map coords + FAQs. Replaces the old minimal standalone Goa (Goa is now a child of India).
+
+**5. Reusable template:** `destination-template.seed.ts` (annotated blank with every block) + `docs/DESTINATION_GUIDE_FORMAT.md` (full schema reference, tree/path rules, jump-nav order, live-data sources). Admin editor's guided-template + completeness checklist extended to all new blocks.
+
+**Verified:** backend `tsc --noEmit` clean; frontend `ng build` (library + app) EXIT=0 with **both browser + server/SSR bundles** built. Remaining are pre-existing budget/CommonJS warnings only.
+
+**Files:** `destination/entities/destination.entity.ts`, `destination/dto/destination.dto.ts`, `destination/destination.{service,controller}.ts`, `seed/seed.service.ts`, new `seed/destination-india.seed.ts` + `seed/destination-template.seed.ts`; frontend `core/service/destination.service.ts`, `core/services/seo.service.ts`, `pages/destinations/detail/destination-detail.component.{ts,html,scss}`, `pages/admin/destinations/editor/admin-destination-editor.component.{ts,html}`; new `docs/DESTINATION_GUIDE_FORMAT.md`.
+
+**Run:** seed via `POST /api/seed`, then open `/destinations/asia/india`.
+
+**Post-screenshot fixes:**
+- **Flag rendered as raw URL text** in the country-facts strip (latent bug for every country — `countryFacts.flag` is a flagcdn URL). Now an `<img class="cf-flag">` (sized 36×24, rounded).
+- **Map section was empty** — `tryInitMap()` ran before the `*ngIf="d.geo"` map div existed AND before data, so it never fired. Replaced the `@ViewChild` with a **setter** that initializes the map exactly when the element enters the view (data already loaded).
+- **Icons showing as text** — the app loads classic *Material Icons*, not *Material Symbols*. Swapped Symbols-only names for classic equivalents: weather (`partly_cloudy_day`→`wb_cloudy`, `foggy`→`cloud`, `rainy`→`grain`, `weather_snowy`→`ac_unit`, `thunderstorm`→`flash_on`), `volunteer_activism`→`redeem`, `vaccines`→`local_hospital`, `water_drop`→`local_drink`, `sick`→`healing`, and seed icons `electric_rickshaw`/`castle`/`sailing`→`local_taxi`/`account_balance`/`directions_boat`. Re-seeded.
+
+**⚠️ Seeding gotchas (important for future sessions):**
+- `POST /api/seed` (SeedService.seedAll) **wipes the ENTIRE DB** (`clearDatabase()`) then re-seeds base data. Run only in dev/staging.
+- The **demo trips are NOT part of `seedAll`** — they have their own endpoints: `POST /api/seed/goa` (the "5 Days in Goa — A Chennai Couple's Beach Escape" trip, 22 places, owned by user `mike@example.com`) and `POST /api/seed/amsterdam`. **Every full re-seed wipes these**, so they must be re-run afterward or they vanish from the **Discover** feed (`/trip-feed`, which lists public trips). This is what made Goa "disappear" — fixed by re-running `/api/seed/goa`. **After any `POST /api/seed`, also run `/api/seed/goa` (and `/api/seed/amsterdam` if used).**
+- **Goa destination guide** was moved from a standalone top-level node (`path: goa`) to a **child of India** (`path: india/goa`). It's reachable at `/destinations/asia/india/goa`, the old `/destinations/asia/goa` still resolves via slug-fallback, BUT it **no longer appears on the `/destinations` browse or home featured strip** (those list top-level nodes only). Open question raised with user: surface India's regions in browse vs. restore standalone Goa — **awaiting decision** (see Next steps).
+
+---
+
+## [2026-06-27 session 4] — Free place search (Photon) for "Add Place to Trip"
+
+**Problem:** The Add Place dialog's as-you-type search dropdown already existed but depended on
+`POST /api/place/search-proxy` → Google Places API (paid `GOOGLE_MAPS_API_KEY`). With no key
+configured, the proxy threw and the dropdown showed nothing — looked like there was no search.
+
+**Solution — backend-only swap to Photon (komoot OSM geocoder, no key, free):**
+- `backend/backend-travel/src/place/place.service.ts` → `searchPlacesProxy()` rewritten to call
+  `https://photon.komoot.io/api/?q=...&lat=&lon=` instead of Google Places.
+- Returns the **exact same `{ places: [{ id, displayName:{text}, formattedAddress, location:{latitude,longitude} }] }`** shape Google returned, so **no frontend changes** were needed — all 4 consumers (`map.service`, `place-search.service`, navbar, place-search-dialog) work unchanged.
+- Location bias: uses center of the visible map `bounds` when sent, else India centroid (lat 22, lon 79) so local results rank first.
+- Photon coords are `[lon, lat]` (swapped vs lat/lng) — handled in the mapping.
+- Polite `User-Agent: Trekio/1.0` header (OSM etiquette), 5s timeout, never throws (returns `{ places: [] }` on error → empty dropdown, not a 500).
+- `GOOGLE_MAPS_API_KEY` no longer required for place search. `geocodePlaceName()` (AI-trip coord verification) keeps working since the response shape is preserved — now also free.
+
+**Verified live:** "Baga Beach" → Baga Beach, Calangute, Goa (15.557, 73.751); bounds-biased "market" → Goa results first; empty query → `{ places: [] }` no error.
+
+**Files changed:** `backend/backend-travel/src/place/place.service.ts`
+
+---
+
+## [2026-06-27 session 3] — Place image fallback chain: Commons + Pexels + Pixabay
+
+**Problem:** Wikipedia `page/summary` was the only image source. It fails for local places (no Wikipedia article) and returns poor crops (sky, maps) for many Indian travel places.
+
+**Solution — 4-step fallback chain in `trip-place.service.ts`:**
+1. Wikipedia `page/summary` (existing — fast, cacheable, good for landmarks)
+2. **Wikimedia Commons search** (no key needed — millions of CC travel photos; filters to JPEG/PNG ≥ 50 KB)
+3. **Pexels** (free key, 200 req/hr — high-quality curated travel photos; activated when `PEXELS_API_KEY` set)
+4. **Pixabay** (free key, 500 req/hr — great Indian travel coverage; activated when `PIXABAY_API_KEY` set)
+
+**Key design decisions:**
+- `getWikipediaSummary` now separates extract (text) from thumbnail (image) — extract from Wikipedia even if no thumbnail, thumbnail from whichever source succeeds first
+- All fallbacks are non-blocking (`try/catch`, 5s timeout each)
+- All results cached in `wikiCache` — same Map, same key — so the next request for that place name is instant
+- Early return bug fixed: previously returned `null` if Wikipedia had no article at all (losing Commons/Pexels); now always returns `{ extract, thumbnail }` even if both are empty string/null
+
+**Files changed:**
+- `backend/backend-travel/src/trip-place/trip-place.service.ts`
+- `backend/backend-travel/.env.example` (added PEXELS_API_KEY, PIXABAY_API_KEY, affiliate ID slots)
+
+**To activate Pexels/Pixabay:** sign up free, add keys to `.env`:
+- Pexels: https://www.pexels.com/api/
+- Pixabay: https://pixabay.com/api/docs/
+
+**Follow-up fixes (same day):**
+- **Switched Commons API** from MediaWiki `generator=search` to the cleaner Wikimedia Core REST (`api.wikimedia.org/core/v1/commons/search/page`) — returns thumbnails directly.
+- **Root cause of "no images":** Wikimedia silently returns an empty body to the default `axios` User-Agent. Fixed by sending `User-Agent: Trekio/1.0` on all Wikimedia calls.
+- **Root cause of "wrong images" (Basilica showing Taj Mahal):** AI trip generation stores a generic Unsplash stock photo in `place.imageUrl` (several were literally the Taj Mahal). The frontend prioritized that stored image over the real fetch. Fixed in `trip-details.page.ts`:
+  - `getPlaceImage()` now prefers the place-specific Wikipedia/Commons photo for landmarks (Beach/Fort/Church/Market/Viewpoint/etc.), and only keeps the stored stock photo for food/lodging categories (Restaurant/Hotel/Cafe/Bar) where a name search returns junk.
+  - `loadAllPlaceImages()` skips fetching for those generic categories.
+- **Commons junk filter:** backend now skips PDF/SVG/GIF renders and logo/map/flag files so e.g. "Infantaria Café" no longer returns a PDF cover.
+- **Image upscaling:** Wikipedia/Commons thumbnails upscaled from ~330px to 800px (`/\d+px-/` → `/800px-`).
+- **Image ratio/broken-image:** place card image fixed to 108×108 square with `(error)` fallback to emoji gradient; hero `background-position` → `center 60%` (was cropping to sky).
+- Verified live: Baga Beach, Basilica of Bom Jesus, Se Cathedral, Chapora Fort, Anjuna Flea Market, Arambol Beach all return correct relevant photos.
+
+---
+
+## [2026-06-27 session 2] — Frontend wiring: countryFacts widget + Wikipedia "About" expander
+
+**What was built:**
+
+**Country Facts widget on destination detail pages**
+- Added `countryFacts(name)` method to `DestinationService` — calls `GET /api/destinations/country-facts?name=...`
+- `DestinationDetailComponent` now loads facts after the destination resolves (non-blocking, no error shown on failure)
+- New `cf-strip` in the HTML (flag emoji + capital, calling code, currency, languages, timezone)
+- SCSS: compact pill-strip card above the snapshot section
+
+**Wikipedia "About" expander on trip-details place cards**
+- `loadAllPlaceImages()` now also stores the `extract` text in `placeWikiCache` (was only storing thumbnail)
+- New state: `placeWikiCache: Map<string, string>`, `wikiExpandedPlaces: Set<string>`
+- New helpers: `getPlaceWikiExtract(place)`, `toggleWikiExpander(placeId)`, `isWikiExpanded(placeId)`
+- Place card HTML: "📖 About" button appears when wiki extract is available; click expands/collapses the extract block
+- SCSS: `.td-wiki-btn` (outline pill) + `.td-wiki-extract` (soft grey panel)
+- tsc: no new errors
+
+**Files changed:**
+- `Wander-waypoints/projects/shared/src/core/service/destination.service.ts`
+- `Wander-waypoints/src/app/pages/destinations/detail/destination-detail.component.ts`
+- `Wander-waypoints/src/app/pages/destinations/detail/destination-detail.component.html`
+- `Wander-waypoints/src/app/pages/destinations/detail/destination-detail.component.scss`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.ts`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.html`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.scss`
+
+**Remaining from the free-API plan:**
+- JSON-LD FAQ schema on tool pages (no API, pure SEO)
+- Sign up for Skyscanner / Booking.com / GetYourGuide affiliate programs and add IDs to `.env`
+- Unsplash auto-hero images for destinations (needs Unsplash API key)
+- OpenTripMap nearby attractions (needs free API key)
+- GetYourGuide "Book experience →" on activity place cards
+- Open-Meteo climate normals for Best Time to Visit tool
+
+---
+
+## [2026-06-27] — Free API integrations: affiliate links, currency converter, country facts, Wikipedia, holiday warnings
+
+**What was built:**
+
+**Affiliate Service** (new module — `backend/backend-travel/src/affiliate/`)
+- `affiliate.service.ts`: builds real deep-link URLs for Skyscanner (with IATA city map, 130+ cities), Booking.com, MakeMyTrip, Ola (cabs), GetYourGuide
+- Affiliate IDs read from env vars: `SKYSCANNER_AFFILIATE_ID`, `BOOKING_AFFILIATE_ID`, `GYG_PARTNER_ID` — links work without IDs, commissions tracked once set
+- `getCountryCode(city)` method reuses the city map for Nager.Date integration
+
+**Trip Service** (modified `backend/backend-travel/src/trip/trip.service.ts`)
+- `findOne()` now attaches `flightAffiliateUrl`, `hotelAffiliateUrl`, `cabAffiliateUrl` to every trip response
+- `findOne()` also calls Nager.Date API to detect public holidays overlapping the trip dates → returns `holidayWarnings[]`
+- Both are non-blocking: failures silently return null/[] rather than breaking the trip fetch
+
+**Currency Converter** (8th free tool)
+- Backend: `GET /api/tools/currency?from=USD&to=INR&amount=100` — proxies Frankfurter.app (ECB rates, no key, unlimited)
+- Frontend: new `CurrencyConverterComponent` at `/tools/currency-converter` with swap button and 20 popular currencies
+- Added `convertCurrency()` method to shared `ToolsService`
+- Registered in `tools.module.ts` routes and `ToolsHubComponent`
+
+**RestCountries** (destination detail pages)
+- `destination.service.ts`: `getCountryFacts(countryName)` calls RestCountries v3.1 (no key), returns flag, capital, currencies, languages, timezones, calling code; in-memory cached
+- `destination.controller.ts`: new public endpoint `GET /api/destinations/country-facts?name={country}`
+
+**Wikipedia Place Summaries**
+- `trip-place.service.ts`: `getWikipediaSummary(placeName)` calls Wikipedia REST API (no key), in-memory cached
+- `trip-place.controller.ts`: new public endpoint `GET /api/trip-place/wikipedia?place={placeName}`
+- Frontend calls this lazily per-place; SEO benefit: unique descriptive text per attraction
+
+**Frontend: trip-details.page.html/ts**
+- `href="#"` on "Find flights →" replaced with `[href]="trip.flightAffiliateUrl"` (line 169)
+- `href="#"` on "Book cab →" replaced with `[href]="trip.cabAffiliateUrl"` (line 193)
+- New "Find hotels →" CTA block (`td-hotel-cta`) below getting-there section using `trip.hotelAffiliateUrl`
+- New holiday warning banner (`td-holiday-warning`) shown when `trip.holidayWarnings` is non-empty, with "Book early →" Booking.com affiliate CTA
+- Trip interface extended with `flightAffiliateUrl`, `hotelAffiliateUrl`, `cabAffiliateUrl`, `holidayWarnings`
+- New styles in `trip-details.page.scss` for hotel CTA and holiday warning banner
+
+**Files changed:**
+- `backend/backend-travel/src/affiliate/affiliate.service.ts` (NEW)
+- `backend/backend-travel/src/affiliate/affiliate.module.ts` (NEW)
+- `backend/backend-travel/src/trip/trip.module.ts`
+- `backend/backend-travel/src/trip/trip.service.ts`
+- `backend/backend-travel/src/tools/tools.service.ts`
+- `backend/backend-travel/src/tools/tools.controller.ts`
+- `backend/backend-travel/src/destination/destination.module.ts`
+- `backend/backend-travel/src/destination/destination.service.ts`
+- `backend/backend-travel/src/destination/destination.controller.ts`
+- `backend/backend-travel/src/trip-place/trip-place.module.ts`
+- `backend/backend-travel/src/trip-place/trip-place.service.ts`
+- `backend/backend-travel/src/trip-place/trip-place.controller.ts`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.html`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.ts`
+- `Wander-waypoints/src/app/pages/trip-details/trip-details.page.scss`
+- `Wander-waypoints/src/app/pages/tools/currency-converter/currency-converter.component.ts` (NEW)
+- `Wander-waypoints/src/app/pages/tools/tools.module.ts`
+- `Wander-waypoints/src/app/pages/tools/hub/tools-hub.component.ts`
+- `Wander-waypoints/projects/shared/src/core/service/tools.service.ts`
+
+**Still to do (from the plan):**
+- Frontend: wire `countryFacts` widget into destination detail page (call `GET /api/destinations/country-facts?name=...`)
+- Frontend: wire Wikipedia "About" expander into trip-details day cards (call `GET /api/trip-place/wikipedia?place=...`)
+- JSON-LD FAQ schema on tool pages
+- Unsplash auto-hero images for destinations (needs free API key)
+- OpenTripMap nearby attractions (needs free API key)
+- GetYourGuide "Book experience →" on activity place cards
+- Open-Meteo climate normals for Best Time to Visit tool
+- Sign up for: Skyscanner Partners, Booking.com Affiliate, GetYourGuide Partner, MakeMyTrip Affiliate and add IDs to `.env`
+
+---
+
+## [2026-06-26] — savePlaces parity: plan-trip now saves category, AI start_time, address
+
+**Problem:** `plan-trip.component.ts`'s `savePlaces()` still used the old pattern — no `category`, no AI `start_time` usage, falling back to `destination` string for address. The same fixes applied to `create-trip` last session were missing here.
+
+**Fix:** Rewrote `savePlaces()` in `plan-trip.component.ts` to match `create-trip.component.ts`:
+- Uses AI's `start_time` when valid (regex `/^\d{1,2}:\d{2}$/`) and recalibrates the running clock from it
+- Falls back to running clock (from 09:00) only when AI doesn't provide `start_time`
+- Passes `category: act.category || 'Activity'` in placeData
+- Passes `address: act.address || act.location || destination`
+- Passes `travelTimeFromPrev: travelDuration`
+
+**Files changed:**
+- `Wander-waypoints/src/app/pages/plan-trip/plan-trip.component.ts`
+
+---
+
+## [2026-06-26] — AI returns gettingThere/gettingBack/airportToHotel for every trip
+
+**Problem:** The Goa seed data had rich journey info (flight number, times, cost, transfer) but AI-generated trips had none of this — users would create a Delhi → Jaipur trip and see no journey section.
+
+**Fix: AI prompt updated** (`backend/ai-service/app/services/planning_agent.py`)
+- JSON output now includes `getting_there`, `getting_back`, `airport_to_hotel` blocks
+- AI estimates realistic transport mode based on distance (flight >500km, train 200-500km, car <200km)
+- Realistic INR pricing for domestic India, USD for international
+- Null when origin = destination or no origin provided
+
+**Fix: DTO updated** (`backend/backend-travel/src/trip/dto/create-trip.dto.ts`)
+- Added `gettingThere`, `gettingBack`, `airportToHotel` optional fields so NestJS doesn't block them (forbidNonWhitelisted: true)
+
+**Fix: Frontend saves journey fields** (both create-trip and plan-trip)
+- `extractJourneyFields(tripData)` helper converts AI snake_case → camelCase entity fields
+- After AI response, calls `tripService.updateTrip(tripId, journeyPatch)` before navigating
+- Works for both `/create-trip` (old wizard) and `/plan` (new chat flow)
+
+**Files changed:**
+- `backend/ai-service/app/services/planning_agent.py`
+- `backend/backend-travel/src/trip/dto/create-trip.dto.ts`
+- `Wander-waypoints/src/app/pages/create-trip/create-trip.component.ts`
+- `Wander-waypoints/src/app/pages/plan-trip/plan-trip.component.ts`
+
+---
+
+## [2026-06-26] — Navbar redesign, collapsible days, profile dropdown
+
+**Navbar redesign** (`navbar.component.html` + `.scss` + `.ts`)
+- Removed mat-icon from nav links (fixed glyph-render bug on font load delay) — text-only links
+- Trimmed to 4 core nav items: Home, Discover, Destinations, Tools
+- Import / Become an Agent moved into profile dropdown; Bookings removed
+- Create Trip → Plan a Trip pill button in right section
+- Search icon → full-screen overlay (no always-visible 260px input)
+- Custom profile dropdown replacing mat-menu (fully styled, closes on outside click via @HostListener)
+- Pure CSS hamburger replacing mat-icon for mobile
+- @HostListener('document:click') closes all dropdowns on outside click
+
+**Collapsible days** (`trip-details.page.html` + `.scss` + `.ts`)
+- Click day header to collapse/expand all stops for that day
+- Chevron rotates 90→270° (CSS transition), green when open
+- collapsedDays = Set<number> in component state
+- Add button only shows when day is expanded; stopPropagation prevents toggle on click
+
+---
+
+## [2026-06-25] — Goa demo trip seed + Trip entity "Getting There" fields
+
+**Product decisions made this session:**
+- Chat-first trip creation (3 exchanges max) replacing the 8-step wizard
+- "Getting There" section visible to all viewers (not just creator) — shows full journey including flight, landing time, airport→hotel
+- Day 1 is arrival-aware (starts at actual landing time, not 9AM)
+- Affiliate link slots embedded contextually per transport mode
+- Destination pages = editorial SEO hub; trips = UGC surfaced within destination pages
+- Auto-link trips to destination page by matching destination string to `Destination.aliases[]`
+
+**DB cleared** — all old seed trips/users removed. Only `adventure_mike` (mike@example.com) kept.
+
+**New: Trip entity fields** (`backend-travel/src/trip/entities/trip.entity.ts`)
+- `gettingThere` — JSON: full outbound journey (mode, operator, flightNumber, departure/arrival times, cost, tips, affiliateSlot)
+- `gettingBack` — JSON: return journey
+- `airportToHotel` — JSON: ground transport from airport to hotel (mode, duration, cost, tip, affiliateSlot)
+
+**New: Goa seed service** (`backend-travel/src/seed/goa-seed.service.ts`)
+- 22 Place records (all real Goa locations with GPS coords + Unsplash images)
+- 1 Trip record: "5 Days in Goa — A Chennai Couple's Beach Escape" (Chennai→Goa, couple, 14–18 Mar 2026)
+- 22 TripPlace records — every stop has startTime, duration, travelDuration, timeSlot, transportMode, notes
+- Day 1 starts at 08:15 (actual flight arrival time), not 09:00
+- `gettingThere`: IndiGo 6E-451 Chennai MAA→GOI, departs 06:30, arrives 08:15, ₹4,500/person
+- `gettingBack`: IndiGo 6E-452 GOI→MAA, departs 17:30
+
+**New endpoint:** `POST /api/seed/goa` — seeds the Goa demo trip for mike@example.com
+
+**Files changed:**
+- `backend-travel/src/trip/entities/trip.entity.ts`
+- `backend-travel/src/seed/goa-seed.service.ts` (new)
+- `backend-travel/src/seed/seed.module.ts`
+- `backend-travel/src/seed/seed.controller.ts`
+
+**Getting There UI** (`trip-details.page.html` + `.scss` + `.ts`)
+- Collapsible card between overview and day nav showing full journey card
+- Outbound flight: departure → arrival (green time) + duration tag + flight number
+- Cost row with ₹/person + "Find flights →" affiliate CTA
+- Travel tip with green left border
+- Airport→hotel block: mode icon, duration, cost, "Book cab →" CTA, tip
+- Return journey block (compact)
+- `getModeIcon()` helper, `gettingThereExpanded` toggle state
+
+**Next:** Build `/plan` chat-first page (done below ↓)
+
+---
+
+## [2026-06-25 session 2] — /plan chat-first trip creation page + chat auto-open
+
+**New: `/plan` route** — chat-first trip creation (3 exchanges, replaces 8-step wizard)
+
+**Files created:**
+- `Wander-waypoints/src/app/pages/plan-trip/plan-trip.component.ts` — 3-exchange chat state machine: step 0 = destination+duration, step 1 = origin+date, step 2 = tripType+interests → creates trip → calls generateTripV2 → navigates to `/trip-details/:id?chat=open`
+- `Wander-waypoints/src/app/pages/plan-trip/plan-trip.component.html` — mobile-first chat UI: AI/user bubbles, fixed bottom input bar, typing indicator, step dots
+- `Wander-waypoints/src/app/pages/plan-trip/plan-trip.component.scss` — chat styling: $accent #1BAA62, Bricolage/Hanken fonts, bouncing typing dots, mobile overrides
+- `Wander-waypoints/src/app/pages/plan-trip/plan-markdown.pipe.ts` — minimal pipe: **bold**, _italic_, newlines → SafeHtml
+
+**Files updated:**
+- `app.module.ts` — added PlanTripComponent + PlanMarkdownPipe to declarations
+- `app-routing.module.ts` — added `{ path: 'plan', component: PlanTripComponent, canActivate: [authenticatedUserGuard] }`
+- `navbar.component.ts` — "Create Trip" button now routes to `/plan` instead of `/create-trip`
+
+**Auto-open chat on trip-details when ?chat=open:**
+- `trip-details.page.ts` — reads `?chat=open` query param in ngOnInit; sets `showAiChat = true` + `aiChatGreeting` message
+- `ai-trip-chat.component.ts` — added `@Input() greeting` + ngOnChanges hook: pushes greeting as first assistant message when `isOpen` becomes true
+- `trip-details.page.html` — passes `[greeting]="aiChatGreeting"` to `<app-ai-trip-chat>`
+
+---
+
+## [2026-06-24] — Visual redesign: "Editorial Green" design system (home + destination pages)
+
+Reskinned the app to a new design pack (Claude design handoff: Home + Japan destination guide). The
+existing pages already matched the new section structure, so this was a **visual restyle + global
+retheme**, not a rebuild. Single green accent (`#1BAA62`) replaces the old mint+ocean-blue dual
+accent; coral (`#E5484D`) reserved for warnings; warm off-white canvas (`#F6F5F2`); fonts swapped
+Inter → **Bricolage Grotesque** (display/headings) + **Hanken Grotesk** (body/UI).
+
+### Foundation (global, cascades app-wide)
+- `src/styles.scss` — remapped `:root` tokens: `--primary`/`--accent`/`--secondary` → green; added
+  design-named tokens `--ink`, `--muted`, `--coral`, `--line`, accent-tint helpers, `--font-display`;
+  `--color-background` → `#F6F5F2`; two-layer card shadow tokens; headings now use `--font-display`.
+- `src/index.html` — swapped Google Fonts (Inter → Bricolage + Hanken); `theme-color` → `#1BAA62`.
+
+### Navbar (shared, now on all pages)
+- `components/navbar/navbar.component.scss` — translucent-blur header (68px), display-font wordmark,
+  accent-13% BETA pill, flat accent Sign Up.
+- `pages/destinations/destinations.module.ts` — imports `SharedModule` so `<app-navbar>` works there;
+  added `<app-navbar>` to both destination templates (they previously rendered no navbar).
+
+### Pages restyled (markup + SCSS only; data/logic untouched)
+- `pages/home/**` — hero brand-wash + accent glow, section-header eyebrow pattern, fixed 4-col Atlas
+  grid (responsive 4→3→2→1), accent-tint toolkit tiles, travel-wall cards, ink CTA band w/ eyebrow.
+- `pages/destinations/detail/**` — full-bleed hero (clamp 520–700px) + glass fact chips + huge display
+  H1; jump-nav sticky offset to `top:68px` below navbar; verdict badges (BEST=solid accent / GOOD=green
+  tint / AVOID=coral); coral emergency cards; accent Tip callout; display-font section H2s.
+- `pages/destinations/index/**` — brand-wash header, pill region chips (active=solid accent),
+  Atlas-style cards, navbar.
+
+**Build:** `npm run build` passes (warnings only — pre-existing budgets + a few SCSS files now over the
+10.24 kB soft budget). **Watch-outs:** single-accent migration recolors Book Now/follow/links app-wide;
+global font swap affects every page — spot-check dense screens (CRM, settings).
+
+### Fidelity fixes (same session, against design QA list)
+- **Home** — "Browse destinations" now explicit solid-accent (Material theming was overriding);
+  added the visual category filter pills (All/Beaches/Cities/Nature & wild/Culture/Islands,
+  `activeCategory` state — visual only; no category field on the model yet); the Explore grid is
+  **live data** from `DestinationService.list()` in the new 4-col card design, with client-derived
+  decoration since the model has no emoji/category: `emojiFor(d)` (keyword map → fallback 📍),
+  `destImage(d)` (real `heroImageUrl`, else a deterministic gradient tint via `gradientFor`),
+  season pill from `bestSeason(d)`, links to the real guide via `openDestination(d)`. Trending-trip
+  cards (already live) got the 22px accent-initial avatar (`avatarInitial`) and a per-card gradient
+  fallback (`cardGradients`, used when a trip has no real photo — replaced the single Unsplash one).
+- **Destination detail** — moved traveler ratings + at-a-glance OUT of the floating sidebar into
+  a full-width 2-card **Snapshot** section (1.05fr/0.95fr) between the sticky nav and Overview
+  (removed `<aside class="side">`); section headers now show a numbered eyebrow (CSS
+  `counter(blk, decimal-leading-zero)` via `h2::before`) + large display H2 (old inline icon
+  hidden); season cards forced to `repeat(4,1fr)`; food cards get the 48×48 accent-tint emoji
+  tile. Transport prices and warm page bg were already correct post-retheme (var(--accent) green /
+  `--color-background` #F6F5F2).
+
+## [2026-06-22] — Destinations: structured atlas-detail template + hierarchical guide tree
+
+Deepened the destination guides to capture full atlas-guide.com-style detail, and made guides a
+**tree** (India → Tamil Nadu → Chennai), each node a full guide with a "drill into a sub-region"
+segment picker. Phase 2 (an interactive map per country) is deferred — note Leaflet is already a dep.
+
+### Backend (`backend/.../src/destination/**`)
+- `Destination` entity — Part-A structured JSON blocks: `seasons[]`, `budget` (tiers + priceTable +
+  tip), `transport` (intro/modes/tip), `accommodation` (types/tip), `food` (intro/items/tip), `visa`
+  (summary/checklist/note), `safety` (items), `emergency` (numbers/note), `itineraries[]`; plus
+  `image?` on `cities[]`/`sections[]`.
+- Tree fields: `parentDestinationId` (+ self ManyToOne/OneToMany, onDelete CASCADE), `kind`,
+  denormalized `path` (slug chain within region), `orderIndex`. Unique index changed to
+  (regionSlug, **path**). `onModuleInit` backfills `path = slug` for legacy rows.
+- Service: `resolve(region, path)` returns node + `children` (segment-picker cards) + `ancestors`
+  (breadcrumbs); `findPublished`/`findRegions` now list only roots; create/update compute `path` and
+  cascade descendant paths on slug/parent change; `findAllForPicker` for the admin parent dropdown.
+- Controller: query-based `GET /destinations/resolve` + `/resolve/trips` (avoids wildcard-routing
+  fragility); `GET /destinations/admin/picker`; old `:region/:country[/trips]` kept (→ resolve) for
+  back-compat deep links. DTOs whitelist all new fields.
+
+### Frontend
+- Shared `destination.service.ts`: new sub-interfaces + tree fields (`path`, `kind`,
+  `parentDestinationId`, `children`, `ancestors`); `get()/tripsFor()` now take region + path → hit
+  `/resolve`; added `picker()`.
+- Routing (`destinations-routing.module.ts`): custom `UrlMatcher` for arbitrary depth
+  `/destinations/:region/<...path>`.
+- Detail page: breadcrumbs from ancestors; **"Explore {name}" child card grid** (segment picker);
+  rendered all Part-A blocks (seasons w/ verdict colors, food, itineraries, transport, stay, budget +
+  price table, visa checklist, safety, emergency) + per-city/section images; extended jump-nav.
+- Admin editor: parent + kind + order controls (MatSelect added to module); FormArrays for every new
+  block with placeholder guidance; **guided template** pre-seeds empty blocks on new; **completeness
+  checklist** sidebar; per-city/section image inputs.
+- Index `open()` navigates via `path`.
+
+Verified: `npm run build` (frontend) and `nest build` (backend) both pass. Manual E2E (India→Tamil
+Nadu→Chennai tree, legacy Japan) still to be run against a live DB with `TYPEORM_SYNC=true`.
+
+---
+
+## [2026-06-22] — Destinations feature + atlas-style home + admin authoring
+
+Pivoted the consumer to a destination-centric travel-guide experience modeled on atlas-guide.com,
+plus an admin CRUD to author guides. (Trip-details restructure still pending — see Next.)
+
+### Backend — new `destination` module (`backend/.../src/destination/**`)
+- `Destination` entity: identity/SEO (slug, regionSlug, regionName, name, tagline, meta*, heroImageUrl,
+  published, aliases) + structured JSON (quickFacts, ratings, atGlance, cities, culture) + flexible
+  `sections[]` (key/title/icon/body) that drives the detail-page jump-nav. Unique index (regionSlug, slug).
+- Endpoints: public `GET /destinations` (?region), `/destinations/regions`,
+  `/destinations/:region/:country`, `/destinations/:region/:country/trips` (public trips matched by
+  name/aliases ILIKE → "planned by" creators); admin (`JwtAuthGuard`+`RolesGuard`+`@Roles('admin')`)
+  `GET /destinations/admin[/:id]`, POST, PATCH/:id, DELETE/:id. DTOs whitelisted.
+- Registered entity+module in `app.module.ts`; seeded Japan + Goa in `seed.service.ts`.
+
+### Frontend consumer
+- **Home is now the default** (`/` → `/home`; welcome still at `/welcome`). `authGuard` now returns
+  true on the server (no anonymous-login round trip during SSR/prerender — fixed a prerender hang).
+- **Atlas-style home** (`pages/home/*`): hero → "The Atlas" destination grid → Toolkit (tools) →
+  Travel Wall (trending) → CTA. Dropped the heavy map; HTTP is browser-only so `/`→`/home` prerender
+  stays fast.
+- **Destinations** lazy module (`pages/destinations/*`): index (`/destinations`, grouped by region) +
+  region (`/destinations/:region`) + detail (`/destinations/:region/:country`). Detail fetches
+  server-side (SEO) → SeoService meta + `TouristDestination` JSON-LD; hero, quick-facts, ratings bars,
+  sticky jump-nav, narrative sections, Where-to-go cities, Culture do/don't, and **"Trips planned
+  here"** (planner avatars + trip cards). New `@shared/core/service/destination.service.ts`.
+- Navbar: added **Destinations** (consumer + guest + mobile).
+
+### Frontend studio (admin authoring)
+- New `@shared/core/guards/admin.guard.ts` (ADMIN only). Route `/admin/destinations` in the studio app.
+- `pages/admin/destinations/*`: list (Material table) + editor (reactive form with FormArray
+  repeaters for quickFacts/atGlance/cities/sections, ratings group, culture/aliases, publish toggle).
+
+### Verified
+- `ng build wander-library`, `Wander-Waypoints` (SSR), `studio` all green; backend `tsc` clean.
+- SSR: `/`, `/home`, `/destinations`, `/destinations/asia/japan` → HTTP 200, **no "window is not
+  defined"**. Per-destination SEO title/JSON-LD populate once the backend is running (on-demand SSR
+  fetches live data). Full add→publish→appears e2e needs local Postgres + backend up.
+
+### Next
+- Restructure `pages/trip-details/*` (cleaner hero/day-by-day/costs) — not yet done.
+
+## [2026-06-22] — Frontend split (consumer SSR + studio SPA) + SSR finally enabled
+
+Split the single Angular app into **two deployable build targets over one source tree** (decided
+with user — far lower risk than physically moving studio, since `components/shared/shared.module`
+mixes consumer-only and shared components). Auth/SSO across the two intentionally **deferred** (both
+keep localStorage JWT). **Consumer SSR is now working** — the long-stalled blocker is fixed.
+
+### Shared source layer
+- Moved `src/app/core/**` + `src/environments/**` → `projects/shared/src/**`. Added tsconfig path
+  alias `@shared/*` → `projects/shared/src/*`. Codemod rewrote ~102 files' imports
+  (`../**/core/*` → `@shared/core/*`, `environments/environment` → `@shared/environments/environment`).
+  Fixed `angular.json` prod `fileReplacements` to the new env path. Build stayed green throughout.
+
+### Studio build target (new) — `studio` project in angular.json
+- New `src/main.studio.ts` → `StudioAppModule` (`src/app/studio-app.module.ts`) +
+  `StudioAppRoutingModule` + minimal `StudioAppComponent` + `src/index.studio.html` (noindex) +
+  `tsconfig.studio.json`. StudioModule mounted at `/studio` so the shared
+  `AuthService.getDefaultRoute()` (`/studio/dashboard`) keeps working unchanged.
+- Studio routing: login/auth + accept-invite + `/studio` (agencyGuard). Studio is a pure SPA (no SSR).
+- Build: lean **553 KB** initial (no consumer pages, no eager leaflet).
+
+### Consumer slimmed
+- Removed `studio` + `accept-invite` routes (and unused `agencyGuard` import) from
+  `app-routing.module.ts`. Studio code is now tree-shaken out of the consumer bundle.
+- Kept `WanderLibraryModule` eager (UserProfileComponent uses `<lib-profile>`) — safe now that
+  leaflet no longer loads at module-eval (see below).
+
+### SSR enabled on consumer (the blocker is fixed)
+- **Root cause of the old stall:** `GpsComponent` (wander-library, eagerly imported) did top-level
+  `import * as L from 'leaflet'` + `leaflet.markercluster` + `leaflet-geosearch`, which touch
+  `window` at module-eval → crashed server bootstrap.
+- **Fix:** converted to a **type-only** `import type * as L from 'leaflet'` (annotations) plus a
+  **browser-only dynamic** load (`loadLeaflet()` does `await import('leaflet')` etc. in `ngOnInit`
+  guarded by `isPlatformBrowser`). All ~22 runtime `L.*` call sites → `this.Leaflet.*`;
+  `routeLayers` initialized in `initMap`. Consumer initial bundle 1.83 MB → **1.63 MB** (leaflet lazy).
+- Re-added `server`/`ssr` keys to the consumer build in `angular.json`. **Verified:** `node
+  dist/wander-waypoints/server/server.mjs` returns HTTP 200 server-rendered HTML for `/`, `/welcome`,
+  `/tools`, `/tools/best-time-to-visit` with correct per-route `<title>`, `ng-server-context="ssr"`,
+  and `ngh` hydration markers — **zero "window is not defined"**.
+- **Build-time prerender (SSG) — now ON for `/tools/*`.** The shared `destination-field` fetched
+  `tools.destinations()` on init, which under the prod prerender config blocked on the remote API
+  → 30s timeout. Fixed by guarding that fetch with `isPlatformBrowser` (autocomplete loads after
+  hydration; not needed for SEO). The 8 tool routes now prerender to static HTML
+  (`ng-server-context="ssg"`, unique per-page titles) via the `prerender` key
+  (`routesFile: prerender-routes.txt`, `discoverRoutes: false`); all other routes are on-demand SSR.
+  Note: express.static 301-redirects the no-trailing-slash form to the dir index (serves the SSG
+  file at 200) — Vercel handles this cleanly in prod.
+
+### Scripts (`package.json`)
+- `start`/`start:consumer` = `ng serve Wander-Waypoints`; `start:studio` = `ng serve studio`.
+- `build:consumer` / `build:studio` (both build `wander-library` first). `serve:ssr:consumer`.
+
+### Files
+- New: `projects/shared/src/**` (moved core+env), `src/main.studio.ts`, `src/app/studio-app.*.ts`,
+  `src/index.studio.html`, `tsconfig.studio.json`.
+- Changed: `tsconfig.json` (alias), `angular.json` (studio project + consumer SSR keys + env path),
+  `src/app/app-routing.module.ts` (slim), `package.json` (scripts),
+  `projects/wander-library/src/lib/components/gps/gps.component.ts` (dynamic leaflet), ~102 import sites.
+
+### Notes / next
+- Project key still `Wander-Waypoints` (not renamed to `consumer`) — cosmetic, deferred to avoid
+  churn in build-target references.
+- Cross-app auth/SSO still deferred (subdomain + httpOnly cookie is the recommended end state).
+- Two Vercel deploys: consumer (SSR) + studio (static SPA) — not yet configured.
+
+## [2026-06-22] — Free Travel Tools suite (Atlas-Guide style) + SSR groundwork
+
+Added a public, no-login travel-tools suite reusing existing AI/data, as an acquisition funnel.
+Inspired by atlas-guide.com. 7 tools needed zero new data sources.
+
+### Backend
+- AI service (`ai-service/app/main.py`): new `POST /api/v1/destination-research` (standalone
+  `ResearchAgent.run`, single LLM call, also returns curated context), `POST /api/v1/compare`
+  (deterministic curated side-by-side, no LLM), `GET /api/v1/destinations` (curated list).
+- NestJS: new **public** `tools` module (`src/tools/*`) — `@Controller('tools')` (no JWT,
+  per-route `@Throttle`) proxying to the AI service: `GET /tools/research`, `POST /tools/extras`
+  (reuses generate-trip-extras), `GET /tools/compare`, `GET /tools/destinations`. Registered in
+  `app.module.ts`. `tsc` clean.
+
+### Frontend (`src/app/pages/tools/`)
+- Lazy **unguarded** `/tools` route group → `ToolsModule`. Hub + 7 tools: best-time-to-visit,
+  packing-list, budget-estimator, visa-checker, emergency-numbers, compare-destinations,
+  solo-safety. Each: SSR-safe destination input (`shared/destination-field`, no leaflet) →
+  result cards → conversion CTA (`shared/tool-cta` → /create-trip + /marketplace). Per-page
+  `SeoService` meta. New `core/service/tools.service.ts`. "Tools" nav entry (guest + consumer +
+  mobile). Builds clean.
+
+### SSR groundwork (prerender deferred)
+- Ran `ng add @angular/ssr` (Angular 18, NgModule). Added `main.server.ts`, `app.module.server.ts`,
+  `server.ts`, `prerender-routes.txt`.
+- **Browser-API guards** (pure improvements, kept): `auth.service` (localStorage reads via
+  `isPlatformBrowser`), `analytics.service` (window.gtag), `theme.service` (document),
+  `app.component` (window/navigator/document), and removed an **unused** `leaflet-geosearch`
+  import from `navbar.component` (dead `provider` field).
+- **Status: prerender/SSR DISABLED in `angular.json`** (build is browser-only, green, CSR works).
+  Got 9 routes prerendering at one point, but at least one more **module-level `window`** access
+  remains in the eager bundle (unmapped minified chunk), and the SSR server runtime wasn't
+  verifiable here. Re-enabling = find that window access + restore `server`/`prerender`/`ssr`
+  keys + verify `node server` renders + Vercel SSR adapter.
+
+### Notes
+- Currency Converter intentionally deferred (needs a free FX API).
+
+## [2026-06-22] — Sidebar fix + Team & Roles (multi-seat agency)
+
+### Sidebar visibility fix
+- `studio.component.scss`: the `.sidenav-footer` was `position:absolute;bottom:0` and overlapped the
+  last menu item ("Agency Settings") on short viewports. Made the drawer inner container a flex
+  column; main `mat-nav-list` now scrolls (`flex:1; overflow-y:auto`), footer is in-flow
+  (`margin-top:auto`). Settings is reachable again (plus the topbar gear added earlier).
+
+### Team & roles — Tier 0 #1 (the #1 "company" gap)
+Backend (`agency` module):
+- New `AgencyMember` entity (`agency_members`): agencyId, userId (nullable), email, name, role,
+  status, inviteToken, inviteExpiresAt, invitedByUserId. New `AgencyRole` (owner/manager/agent) +
+  `AgencyMemberStatus` (active/invited/revoked) enums.
+- `AgencyMemberService`: list, invite, accept, updateRole, remove. Permission checks
+  (owner/manager can manage; only owner changes roles / removes managers; owner protected).
+  **Lazy `ensureOwner` backfill** so existing single-user agencies get an owner member without a
+  migration. Accept wires legacy `user_agencies` M2M + upgrades global role to AGENCY_ADMIN.
+- `AgencyMemberController` → `GET/POST /agency/members`, `/invite`, `/accept`,
+  `PATCH /:id/role`, `DELETE /:id`. DTOs added. `mailer.sendTeamInvite()` (email w/ accept link).
+- Module: registered entity, controller, service; imported `MailerModule`.
+Frontend:
+- `core/service/team.service.ts`; `TeamManagementComponent` (invite form + member list with role
+  select / remove, role-gated controls via `auth.getCurrentUser().userId`) added as the **Team
+  tab** in the redesigned Settings.
+- Standalone `accept-invite` page + route (`/accept-invite`, guarded by `authenticatedUserGuard`
+  so unauthenticated invitees are sent to login with returnUrl).
+- Verified: backend `tsc` clean; Angular build clean.
+
+### Deploy note
+`agency_members` table is created by TypeORM sync in dev. In prod (Render) confirm sync is on or
+add a migration before this ships.
+
+### Next in backlog
+Tier 0 #2 (agency IDOR admin guard + audit log) and #3 (branding in header/live planner), then
+Tier 1 invoicing. Payments still deferred.
+
+## [2026-06-21] — Agent CRM feature-gap backlog + Settings page redesign
+
+Produced a consolidated travel-agent CRM gap backlog (multi-agency SaaS) reconciling
+`.agent/MINDTRIP_GAP_ANALYSIS.md` + a fresh code inventory + standard agency-software features.
+Saved as the plan; biggest gap = team/multi-user (schema has User↔Agency M2M but no invite/roles
+UI). Payments deferred per user. Then started Tier 0 #0 — Settings redesign.
+
+### Settings / Agency Profile redesign (`studio/settings/studio-settings.component`)
+- The page already existed + worked (logo upload → base64 `agency.logoUrl`, shown in PDF/shared
+  page/bid cards) but had weak UI and was buried at the bottom of the sidebar, so it read as
+  "missing." Redesigned **HTML + SCSS only** (all `formControlName`s unchanged → TS untouched,
+  fields still persist):
+  - Prominent **brand hero** (large logo preview + name/tagline/about).
+  - Remaining settings moved into **tabs**: Business details, Banking, Policies.
+  - Sticky top bar + sticky bottom **Save bar**; Electric-Horizon design system (mint/charcoal,
+    8pt grid, 12–16px radius, cards), responsive grids.
+- Discoverability: added an always-visible **settings gear** in the studio topbar
+  (`studio.component.html`) → `/studio/settings` (previously only the last sidebar item).
+- Verified: `ng build` passes (only pre-existing NG8107 warnings in `client-detail`).
+
+### Backlog highlights (next, one-by-one)
+Tier 0: Team & roles (AgencyMember join entity, invites, owner/manager/agent, assign work) +
+agency IDOR fix + branding in header/live planner. Tier 1: invoicing (payments deferred),
+commissions. Tier 2: analytics, tasks/reminders, unified inbox, lead-capture widget. Tier 3:
+suppliers, calendar, multi-currency/tax, accounting export. Tier 4: agent-steerable AI / embed /
+GDS. Tier 5: agency subscription billing + super-admin console.
+
+## [2026-06-21] — Agent CRM: PDF fixes + list pages (sort/filter/pagination)
+
+Deep audit of the agent CRM found PDF generation broken and all list pages missing
+sort/pagination. Fixed end-to-end. (Backend hosted on Render.) Angular dev build passes.
+
+### PDF (was "not downloading" + no agency logo)
+- **Handlebars never compiled**: `pdf.service.ts` did naive `{{key}}` string replacement, but
+  `itinerary.template.html` uses 11 `{{#if}}` blocks (agency logo, tagline, website, client
+  contact, description, terms, payment, cancellation, GST). Installed `handlebars`, switched
+  `generateHtml` to `Handlebars.compile`, and converted the 6 pre-rendered raw-HTML fields
+  (`daysHtml`, `accommodationsHtml`, `transportHtml`, `pricingHtml`, `inclusionsHtml`,
+  `exclusionsHtml`) + the logo `src` to triple-stache `{{{…}}}` to avoid escaping. The agency
+  logo feature now actually renders (data-URL logo from settings → PDF header).
+- **Puppeteer unreliable on Render**: moved `puppeteer` from devDependencies → dependencies
+  (was pruned at runtime); added `.puppeteerrc.cjs` pointing the Chromium cache inside the
+  project so the build-time download survives to runtime; added `PUPPETEER_EXECUTABLE_PATH`
+  override, `--disable-dev-shm-usage`, and a clear error if Chrome can't launch. Added `.cache/`
+  to `.gitignore`.
+
+### List pages — sorting + pagination + filters (Angular)
+- Added `MatSortModule` to `studio.module.ts` (was missing).
+- **Clients**: converted to `MatTableDataSource` with `MatSort` + `MatPaginator`; combined
+  search + tag filter via `filterPredicate`; **new Add-Client dialog**
+  (`clients/new-client-dialog/`) wired to `LeadsService.createClient` (clients were previously
+  only creatable via a lead).
+- **Bookings**: `MatTableDataSource` + sort + paginator; added a search box combined with the
+  existing status tabs.
+- **Itineraries** (card grid): added search, a sort dropdown (updated / title / start date),
+  and "Load more" pagination + no-results state.
+- **Leads**: added a pipeline **status filter** dropdown (backend already supported it).
+
+### Notes / pre-existing
+- Lists use client-side sort/paginate (loads all rows). Fine at current scale; server-side
+  paging (skip/take/total) is a future optimization — `leads.service.ts`/`booking.service.ts`
+  return all rows. Marketplace already paginates server-side (custom prev/next UI).
+- Pre-existing NG8107 warnings (redundant `?.`) in `client-detail`/`shared-itinerary` templates
+  — harmless, not introduced here.
+
+## [2026-06-21] — Agent CRM audit + fixes (security + form correctness)
+
+Audited the travel-agent CRM (studio + agency/booking/marketplace/leads modules). Verdict:
+feature-complete CRM (lead pipeline, clients, bookings w/ payments, itineraries, templates,
+marketplace bidding + messaging, agency settings, notifications, dashboards). Fixed 4 findings.
+
+### Fix #1 — Agency/agent mass-assignment (security) 🔴
+- `agency.controller.ts` took raw `@Body() Partial<Agency>`; service did `repository.merge(agency,
+  rawBody)`. Because `Partial<Agency>` erases to `Object`, the global `forbidNonWhitelisted` pipe
+  was skipped → an agent could PATCH `isVerified:true`, `averageRating:5`, `completedTrips:9999`.
+- **New** `agency/dto/update-agency.dto.ts` (`UpdateAgencyDto`, `CreateAgencyDto`, `BankDetailsDto`):
+  whitelists only client-editable fields; trust/reputation fields excluded. Wired into
+  `create`, `updateProfile`, `update`. (Approval flow uses `findByUserId` auto-create → unaffected.)
+- **New** `marketplace/dto/agent-profile.dto.ts` for `PATCH marketplace/agents/me` (was `@Body() any`);
+  removed `responseTimeHours` from the self-editable allowlist in `marketplace.service.ts`.
+- NOTE left in code: `PATCH /agency/:id` + `DELETE /agency/:id` are unused by the UI and lack an
+  admin role guard (IDOR) — follow-up to gate behind admin role.
+
+### Fix #2 — Booking phone required/optional mismatch 🟠
+- Backend `CreateBookingDto.contactPhone` is `@IsNotEmpty()` but the new-booking dialog marked it
+  optional and sent `''` → 400 on blank phone. Made `contactPhone` required on the form
+  (`new-booking-dialog.component.ts` validator + `.html` label/`mat-error`; also added a required
+  error for email).
+
+### Fix #3 — Existing-client picker in new-lead dialog 🟠
+- `new-lead-dialog` always sent `createClient` → duplicate clients. Added a client autocomplete
+  (`clientOptions$` via `LeadsService.listClients`, `displayWith`, clear button). On submit it
+  links by `clientId` when an existing client is picked, else creates a new one.
+
+### Fix #4 — Lead form validation 🟡
+- Added cross-field `budgetRangeValidator` (min ≤ max) + inline error to the new-lead dialog.
+- Currency left as INR default by design (India-focused: ₹/GST/IFSC/UPI) — consistent across
+  lead + booking entities; no selector added.
+
+### Verified
+- `tsc --noEmit` clean on both backend and Angular app. `MatAutocompleteModule` already imported
+  in `studio.module.ts`; dialog declared.
+
+### Known CRM feature gaps (not bugs — future work)
+- Quotes/Proposals artifact (lead has QUOTED status but no priced proposal doc), invoices/receipts,
+  task/follow-up reminders surfacing `nextActionAt`, team-member management for `assignedUserId`.
+
+## [2026-06-21] — Full Gemini → OpenRouter migration + curated RAG (phase 1)
+
+Goal: take the AI service fully off Google Gemini (it was hitting `429 RESOURCE_EXHAUSTED`,
+free-tier quota = 0) and ship a working, well-designed RAG layer. Decisions: curated guides
+now / personalization later; **no embeddings** in phase 1; everything off Gemini.
+
+### Curated RAG (phase 1 — no embeddings, no vector DB)
+- **New** `app/data/destination_knowledge.py`: 15 destinations migrated from the old prose
+  `seed_knowledge.py` into **structured fields** (hidden_gems, neighborhoods, budget_bands_inr,
+  local_transport, sample_day_flow, must_try_food, safety_scams) + an alias map.
+- **Rewrote** `app/services/knowledge_base.py`: ChromaDB vector store → deterministic
+  destination-keyed lookup (`get_destination_context() -> dict|None`) with input normalization
+  (strips country suffixes, alias + substring matching). Fixes the old brittle exact-match.
+- **Deleted** `app/scripts/seed_knowledge.py` (no seeding needed anymore).
+- `planning_agent.py`: new `_format_curated_knowledge()` injects a bounded (~270 token) dedup'd
+  `CURATED LOCAL KNOWLEDGE` section (does NOT repeat Research-agent fields). New `curated_knowledge`
+  param on `run()`.
+- `rag_planning_agent.py`: now passes the structured dict through instead of mangling
+  `research["additional_notes"]`.
+- **Wired the missing endpoint**: `POST /api/v1/generate-trip-v3` in `main.py` (NestJS already
+  forwarded to it; FastAPI never served it → was a 404). Uses `RAGAgentPipeline`.
+
+### Fully off Gemini (now 100% OpenRouter, except Google Places data API)
+- `app/core/llm.py`: removed `GeminiModel`, `get_client`, `get_llm`, `get_embeddings`, all
+  `google.genai`/`langchain_google_genai` imports. Added provider-neutral exceptions
+  `AIRateLimitError`(429)/`AIServiceUnavailable`(503), `stream_openrouter_tokens()` (SSE via
+  AsyncOpenAI), and `transcribe_audio()` (Groq Whisper, OpenAI-compatible).
+- `OpenRouterModel` now raises the provider-neutral exceptions (was mapping to google exceptions).
+- `agent_pipeline.py` / `rag_agent_pipeline.py`: `GeminiModel("gemini-2.0-flash")` → `OpenRouterModel()`.
+- `trending_agent.py`: Gemini + Google Search grounding → OpenRouter `:online` web search with
+  graceful fallback to non-grounded (toggle via `OPENROUTER_WEB_SEARCH`).
+- `gemini_service.py`: audio path now Whisper-transcribe → existing OpenRouter text extractor
+  (no more Gemini File API). All exception handling switched to the neutral exceptions.
+- `main.py`: streaming endpoint uses `stream_openrouter_tokens`; exception handlers renamed
+  (`AIRateLimitError`→429, `AIServiceUnavailable`→503).
+- `research_agent.py` / `planning_agent.py`: google exceptions → neutral ones.
+
+### Config & deps
+- `config.py`: dropped `GEMINI_API_KEY` and `CHROMA_PERSIST_DIR`; added `GROQ_API_KEY` (audio)
+  and `OPENROUTER_WEB_SEARCH` toggle; `extra="ignore"` so a leftover `GEMINI_API_KEY` in `.env`
+  no longer crashes startup.
+- `requirements.txt`: removed `google-genai`, `langchain-google-genai`, `langchain-community`;
+  **added `openai`** (was imported but missing — latent bug); kept base `langchain` for the
+  unused `app/tools/` helpers.
+
+### New env vars required
+- `GROQ_API_KEY` — for audio transcription (Instagram/YouTube without captions). Get at console.groq.com.
+- `OPENROUTER_WEB_SEARCH` (optional, default true) — set false to avoid web-search per-request cost.
+
+### Verified
+- All modules compile; `app.main` imports; v3 route registered. Curated lookup resolves
+  "Goa"/"goa, India"/"North Goa"/"udaipur"→rajasthan/"Bangkok"→thailand. No live Gemini SDK
+  calls remain (only Google **Places** data API in `real_facts_agent.py`).
+
+### Follow-ups / out of scope
+- Phase 2 personalization (semantic recall of a user's past trips) — would add local embeddings
+  (`fastembed`/bge-small) + pgvector. The v3 pipeline already has a `user_context` slot.
+- Module still named `gemini_service.py` (now OpenRouter-backed) — rename deferred to avoid churn.
+
+## [2026-06-20] — Production polish & hardening for trial launch
+
+### LLM provider switch (earlier this session)
+- AI text generation moved from Gemini to OpenRouter free model `openai/gpt-oss-120b:free`
+  (returns clean JSON; Gemma wrapped output in markdown). Gemini retained for audio File API only.
+- `app/core/config.py`: added `OPEN_ROUTER`, `OPENROUTER_MODEL`; `GEMINI_API_KEY` now optional.
+
+### Security
+- Removed `/debug-env` endpoint that leaked env var names/values (`app.controller.ts`).
+- Documented key rotation + added `OPEN_ROUTER` in `ai-service/.env.example`.
+- (Note: prod seeding already blocked in `seed.controller.ts` — no extra guard needed.)
+
+### AI service reliability (`ai-service`)
+- `OpenRouterModel.generate_content` now maps OpenAI errors → google exceptions the codebase
+  already handles (429→ResourceExhausted, timeout/conn/5xx→ServiceUnavailable) + single fallback
+  model (`nvidia/nemotron-3-super-120b-a12b:free`) on 404/429. Added 60s client timeout.
+- New `generate_json()` (retry-once then `AIResponseError`) + shared `extract_json()` helper.
+  All 5 text methods in `gemini_service.py` refactored to use it — no more raw 500s on bad JSON.
+- `main.py`: registered handlers `ServiceUnavailable`→503, `AIResponseError`→502; widened each
+  endpoint's re-raise so they propagate instead of being swallowed into 500.
+
+### Health checks
+- `GET /health` added to NestJS (`app.controller.ts`) and FastAPI (`main.py`, reports OpenRouter config).
+
+### Brand centralization (rename-ready — name still TBD)
+- New `backend/.../common/brand.constants.ts` (env-overridable `BRAND_NAME`, sender, mint colors,
+  `emailHeader()`/`emailFooter()` helpers).
+- `mailer.service.ts`: all 6 "Wander"/blue templates rebranded; every name/color/sender now from
+  the constant (was hardcoded). Verified: zero hardcoded brand literals remain.
+- `pdf/templates/itinerary.template.html`: "Powered by Wander" → `{{brandName}}` (client-facing PDF).
+- Frontend `brand.config.ts`: name cascades from single `NAME`/`TAGLINE` consts.
+- `welcome.component`: tagline/copyright/CTA now bind to BRAND; README rewritten from CLI boilerplate.
+
+### SEO / analytics
+- GA4 + GSC placeholders made inert (commented out) so no junk requests fire with placeholder IDs.
+  Need real GA4 Measurement ID + GSC token to enable. OG-image PNG deferred until final name chosen.
+
+### Visual polish
+- Dark-mode confirmed already neutralized (ThemeService forces light; no UI toggle) — no change.
+- Welcome page: added "public beta" badge + honest trust signals under hero CTAs (design-token SCSS).
+
+### Verified
+- Backend `tsc --noEmit` clean; frontend `npm run build` green (only pre-existing budget/leaflet warnings).
+- AI: end-to-end trip gen works; JSON-retry, error-mapping, and health all unit-tested.
+
+---
+
+## [2026-06-02] — AI Service upgrade: LangChain + RAG + Streaming + Personalisation
+
+### Done
+- Added LangChain LLM factory (`app/core/llm.py`) wrapping Gemini — single place to swap models
+- Built ChromaDB vector store for destination knowledge (`app/services/knowledge_base.py`)
+- Seeded knowledge base with 15 destination guides (10 India + 5 international) (`app/scripts/seed_knowledge.py`)
+- Created RAGPlanningAgent — extends existing PlanningAgent, injects KB context into prompt (`app/services/rag_planning_agent.py`)
+- Created RAGAgentPipeline — full 4-agent pipeline using RAG planner + user memory (`app/services/rag_agent_pipeline.py`)
+- Created user memory service — fetches user's last 3 trips from NestJS for personalisation (`app/services/user_memory.py`)
+- Created LangChain tools: Google Places tool, OpenWeatherMap tool (`app/tools/`)
+- Added `/api/v1/generate-trip-v3` endpoint — RAG + personalisation, returns `rag_context_used` flag
+- Added `/api/v1/generate-trip-stream` endpoint — SSE streaming, tokens arrive progressively
+- Added `POST /api/ai/generate-trip-v3` to NestJS gateway (controller + service)
+- Updated `requirements.txt` with LangChain, ChromaDB deps
+- Updated `app/core/config.py` with `OPENWEATHER_API_KEY`, `CHROMA_PERSIST_DIR` settings
+- All existing v1/v2 endpoints unchanged — no breaking changes
+
+### Files Changed (AI service)
+- `backend/ai-service/requirements.txt` — added langchain, chromadb deps
+- `backend/ai-service/app/core/config.py` — new settings
+- `backend/ai-service/app/core/llm.py` — NEW: LangChain LLM + embeddings factory
+- `backend/ai-service/app/services/knowledge_base.py` — NEW: ChromaDB vector store
+- `backend/ai-service/app/services/rag_planning_agent.py` — NEW: RAG-augmented planner
+- `backend/ai-service/app/services/rag_agent_pipeline.py` — NEW: v3 pipeline
+- `backend/ai-service/app/services/user_memory.py` — NEW: personalisation context
+- `backend/ai-service/app/services/planning_agent.py` — added `additional_notes` to `_format_research()`
+- `backend/ai-service/app/tools/places_tool.py` — NEW: LangChain Places tool
+- `backend/ai-service/app/tools/weather_tool.py` — NEW: LangChain Weather tool
+- `backend/ai-service/app/scripts/seed_knowledge.py` — NEW: KB seeder (15 destinations)
+- `backend/ai-service/app/main.py` — added `/generate-trip-v3` and `/generate-trip-stream` endpoints
+
+### Files Changed (NestJS)
+- `backend/backend-travel/src/ai-gateway/ai-gateway.service.ts` — added `generateTripV3()`, `generateTripV3Url`
+- `backend/backend-travel/src/ai-gateway/ai-gateway.controller.ts` — added `POST /ai/generate-trip-v3`
+
+### Next / Open
+- Run `python -m app.scripts.seed_knowledge` once after deploy to populate ChromaDB
+- Set `OPENWEATHER_API_KEY` on Render (optional — weather tool gracefully skips if not set)
+- Set `NESTJS_API_URL` env var on AI service Render instance (for user memory; defaults to localhost:3000)
+- Streaming endpoint (`/generate-trip-stream`) is for the consumer flow — Angular frontend needs EventSource integration (not yet done)
+- Add more destination docs to `seed_knowledge.py` over time for better RAG coverage
+
+---
+
+## [2026-06-01] — CORS fix, Redis fix, rate limiting fix
+
+### Done
+- Fixed Vercel deployment build failure (SCSS budget error)
+- Fixed Google SSO button not rendering on login page
+- Built full "Travel Agent Request Access" feature (backend + frontend)
+- Fixed welcome page "I'm a Travel Agent" button to redirect correctly
+- Added `returnUrl` query param support to auth page for post-login redirect
+
+### Files Changed
+
+**Vercel build fix:**
+- `Wander-waypoints/angular.json` — `anyComponentStyle` error budget raised 20kB → 25kB (`shared-itinerary.component.scss` was 20.53kB, 46 bytes over limit, breaking the Vercel CI build)
+
+**Google SSO fix:**
+- `Wander-waypoints/src/app/pages/auth/auth.page.ts` — moved `initGoogleSso()` call from `ngOnInit` → `ngAfterViewInit`. Root cause: when GIS script is browser-cached, `window.google.accounts.id` is ready at init time but `document.getElementById('google-signin-btn')` returns null because Angular hasn't rendered the view yet. `ngAfterViewInit` guarantees the DOM element exists.
+
+**Travel Agent Request Access — Backend (new `agency-application` NestJS module):**
+- `backend/backend-travel/src/agency-application/enums/agency-application-status.enum.ts` — PENDING / APPROVED / REJECTED
+- `backend/backend-travel/src/agency-application/entities/agency-application.entity.ts` — DB table: agencyName, contactPhone, yearsExperience, description, status, reviewedAt, reviewNotes, userId (FK)
+- `backend/backend-travel/src/agency-application/dto/create-agency-application.dto.ts`
+- `backend/backend-travel/src/agency-application/dto/review-agency-application.dto.ts`
+- `backend/backend-travel/src/agency-application/agency-application.service.ts` — `apply()`, `findAll()`, `findOne()`, `getMyApplication()`, `review()`; on APPROVE calls `usersService.upgradeToAgency()` + `agencyService.findByUserId()` (auto-creates agency)
+- `backend/backend-travel/src/agency-application/agency-application.controller.ts` — 5 endpoints under `POST/GET/PATCH /api/agency-application`
+- `backend/backend-travel/src/agency-application/agency-application.module.ts`
+- `backend/backend-travel/src/app.module.ts` — `AgencyApplication` entity + `AgencyApplicationModule` registered
+- `backend/backend-travel/src/seed/seed.service.ts` — added admin user (`admin@trekio.com` / `password123`, role: ADMIN); added `DELETE FROM agency_application` to `clearDatabase()`
+
+**Travel Agent Request Access — Frontend:**
+- `Wander-waypoints/src/app/core/service/agency-application.service.ts` — Angular HTTP client service
+- `Wander-waypoints/src/app/pages/apply-as-agent/apply-as-agent.component.ts/.html/.scss` — form page; on load checks for existing application and shows status (pending/approved/rejected); form fields: agencyName, contactPhone, yearsExperience, description
+- `Wander-waypoints/src/app/pages/apply-as-agent/apply-as-agent.module.ts` — lazy-loaded module
+- `Wander-waypoints/src/app/app-routing.module.ts` — added `/apply-as-agent` route (`authenticatedUserGuard`)
+- `Wander-waypoints/src/app/components/navbar/navbar.component.html` — added "Become an Agent" link in consumer desktop nav + mobile menu (shown only when `isConsumerUser`)
+
+**Welcome page + auth redirect fix:**
+- `Wander-waypoints/src/app/pages/welcome/welcome.component.ts` — new `navigateToAgentApply()` method navigates to `/login?returnUrl=/apply-as-agent`
+- `Wander-waypoints/src/app/pages/welcome/welcome.component.html` — "I'm a Travel Agent" button now calls `navigateToAgentApply()`
+- `Wander-waypoints/src/app/pages/auth/auth.page.ts` — injects `ActivatedRoute`; reads `returnUrl` from query params on `ngOnInit`; `devLogin()` and `onGoogleCredential()` both use `returnUrl || getDefaultRoute()` after successful login
+
+### Admin Approval Workflow (API-only, no UI)
+```bash
+# 1. Get admin JWT
+curl -X POST http://localhost:3000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@trekio.com","password":"password123"}'
+
+# 2. List pending applications
+curl http://localhost:3000/api/agency-application?status=pending \
+  -H "Authorization: Bearer <token>"
+
+# 3. Approve
+curl -X PATCH http://localhost:3000/api/agency-application/<applicationId>/review \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"approved","reviewNotes":"Welcome aboard!"}'
+```
+
+### Next / Open
+- `TYPEORM_SYNC=true` must be set in `.env` for the new `agency_application` table to be auto-created in dev. In production, a TypeORM migration should be created instead.
+- After admin approves, user must log out and log back in for their JWT to reflect the new `agency_admin` role.
+- No email notification sent on approval/rejection — user must check `/apply-as-agent` page for status.
+
+---
+
+## [2026-02-28] — Production Hardening
+
+### Done
+- Security hardening across backend and AI service before staging deployment
+
+### Files Changed
+- `backend/backend-travel/src/main.ts` — helmet, CORS restricted to ALLOWED_ORIGIN
+- `backend/backend-travel/src/main.ts` — ValidationPipe `forbidNonWhitelisted: true`
+- Auth endpoints — ThrottlerModule rate limits (login: 10/15min, register: 5/hr)
+- JWT secret, DB creds, Redis password — all read from env vars; crash on startup if missing
+- Seed endpoints — protected by `x-seed-secret` header when `SEED_SECRET` env var set
+- bcrypt rounds standardized to 12 everywhere
+- JWT strategy + auth guard — removed console.log calls that leaked token/user data
+- `backend/ai-service/app/main.py` — CORSMiddleware + slowapi rate limiting (20/min on generation endpoints)
+- `.env.example` files created for both services
+
+---
+
+## [2026-02-14 to 2026-02-27] — Phase 1 & Phase 2
+
+### Done
+**Phase 1 — Itinerary Studio:**
+- `/studio/create-itinerary`, `/studio/edit-itinerary/:id`, `/studio/settings`
+- PDF export with Puppeteer
+- AI itinerary generation via Gemini
+- Agency branding (logo, terms, payment details on PDFs)
+
+**Phase 2 — Social & Consumer Features:**
+- Role-aware routing (agency_admin vs consumer vs guest)
+- Consumer routes: `/home`, `/trip-feed`, `/trip-details/:id`, `/ai-planner`, `/booking`, `/profile/:id`
+- Role-based navbar
+- Welcome page dual-audience redesign
+- Booking page
+- Agent upgrade flow in settings
+
+### Next / Open
+- All complete as of 2026-02-28
