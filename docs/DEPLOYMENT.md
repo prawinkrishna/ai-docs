@@ -28,7 +28,7 @@
 
 | Service | Production URL | Dashboard |
 |---------|---------------|-----------|
-| Frontend | `https://wander-waypoints-u8ct.vercel.app` | [Vercel Dashboard](https://vercel.com) |
+| Frontend | `https://trekio-ai.vercel.app` (confusing name — it's the consumer frontend, not the AI service; worth renaming once the real domain is set up) | [Vercel Dashboard](https://vercel.com) |
 | Backend API | `https://trekio-api.onrender.com` | [Render Dashboard](https://dashboard.render.com) |
 | AI Service | `https://trekio-ai.onrender.com` | [Render Dashboard](https://dashboard.render.com) |
 | Database | Neon pooler endpoint (see env vars) | [Neon Console](https://console.neon.tech) |
@@ -80,7 +80,7 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 | Setting | Value |
 |---------|-------|
 | **Repo** | `Wander-waypoints` |
-| **Branch** | `trekio-v1` (deploy branch) |
+| **Branch** | `develop` — verified against the live Vercel deployment 2026-07-13 (this doc previously said `trekio-v1`, which was wrong/stale) |
 | **Node Version** | 22.x |
 
 **Key files:**
@@ -219,10 +219,12 @@ curl -X POST https://trekio-api.onrender.com/api/seed \
 ```
 
 ### Redeploy Frontend
-Push to the `trekio-v1` branch of the Wander-waypoints repo. Vercel auto-deploys.
+Push to the `develop` branch of the Wander-waypoints repo. Vercel auto-deploys.
 
 ### Redeploy Backend / AI Service
-Push to the `treakio-v1` branch of the respective repo. Render auto-deploys.
+Push to the `treakio-v1` branch of the respective repo — **unverified**, only the frontend's branch
+was confirmed live (2026-07-13); double-check this against the actual Render dashboard before
+relying on it, this doc has been wrong about branch names before.
 
 ### Rotate JWT Secret
 1. Generate new secret: `openssl rand -base64 32`
