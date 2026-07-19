@@ -1,4 +1,4 @@
-# Trekio Project Context
+# Rutera Project Context
 
 **Start here for "what's the state of things right now."** For session-by-session detail, see
 `.agent/CHANGELOG.md` (append-only history) and `.agent/SESSION_LOG.md` (rolling recent-activity
@@ -9,7 +9,7 @@ not a running log of every change.
 
 ## Project Overview
 
-Trekio is a **consumer travel-content platform**: anyone can browse and create itineraries without
+Rutera is a **consumer travel-content platform**: anyone can browse and create itineraries without
 logging in. Monetization is affiliate links (hotels, flights, tours, eSIM, insurance) and — planned —
 ads, not agency SaaS subscriptions. See `.agent/CONSUMER_STRATEGY.md` for the full strategic
 reasoning.

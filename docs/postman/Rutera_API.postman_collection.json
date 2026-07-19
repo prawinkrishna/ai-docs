@@ -1,7 +1,7 @@
 {
   "info": {
-    "name": "Trekio API",
-    "description": "Complete API collection for Trekio — consumer travel-content platform (agent/Studio routes still work but are paused).\n\nBase URL: http://localhost:3000/api\nAI Service: http://localhost:8000\n\nSetup:\n1. Register a user via Auth > Register\n2. Login via Auth > Login\n3. The token is auto-saved to the {{token}} variable\n4. All authenticated requests use it automatically",
+    "name": "Rutera API",
+    "description": "Complete API collection for Rutera — consumer travel-content platform (agent/Studio routes still work but are paused).\n\nBase URL: http://localhost:3000/api\nAI Service: http://localhost:8000\n\nSetup:\n1. Register a user via Auth > Register\n2. Login via Auth > Login\n3. The token is auto-saved to the {{token}} variable\n4. All authenticated requests use it automatically",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [

@@ -1,8 +1,321 @@
-# Trekio Changelog
+# Rutera Changelog
 
 Reverse-chronological log of every session's work. Claude reads this at the start of each session and appends a new entry after completing significant work.
 
 ---
+
+## [2026-07-19] — Mobile responsiveness pass + real legal pages + working contact form
+
+**Mobile responsiveness pass (launch-checklist item).** Playwright-audited every consumer route
+at 360/375/390/414/768px using horizontal-overflow as the signal. The "broken on mobile" note in
+CONSUMER_STRATEGY.md turned out to be stale — most pages were fine. Three real bugs found and
+fixed, all the same root cause (grid/flex tracks that can't shrink below content min-width):
+- `trip-details.page.scss` — `.td-grid` used `1fr 364px` without `minmax(0,1fr)` → 59px overflow
+  on the shared-itinerary page (the growth-loop page). Also `.td-hero-actions` had `flex-shrink: 0`
+  defeating its own `flex-wrap` at 360px, and a residual ~5px untraceable slop → defensive
+  `overflow-x: hidden` on `:host` (day-nav's intentional scroll strip unaffected).
+- `place-details.page.scss` — same `1fr 500px` pattern, same fix.
+- `destination-detail.component.scss` — `.glance-grid` had no mobile collapse at all + missing
+  minmax guards on it and `.culture-grid` → 8px overflow on destination guides.
+Verified 0px overflow on all fixed pages at all five widths; `npm run build:consumer` green.
+Gotcha re-confirmed: running a production build while `ng serve` is up corrupts the dev server's
+watch state (bogus "AppModule is not an NgModule" errors) — restart fixes it.
+
+**Legal pages rewritten to match the actual product** (`legal.component.ts`). Old content was
+5-section boilerplate that never mentioned: GA4 analytics (live in prod builds), the httpOnly
+refresh cookie, Google SSO data, AI processing (prompts + saved preferences go to third-party
+LLMs via OpenRouter), voice-input transcription, the affiliate partner roster + commission
+disclosure, Singapore hosting, or India's DPDP Act 2023. Now: Privacy = 14 sections, Terms = 14
+sections incl. a prominent AI-content disclaimer (verify visa/health/safety with official
+sources), affiliate disclosure, platform-not-agency positioning, liability cap, and governing law
+India / courts of Chennai (**assumption — confirm venue**). Every product claim verified in code
+first (Settings > Privacy toggles and Delete Account exist). ⚠️ Draft is product-accurate but
+needs real counsel review before scale; @rutera.app emails still bounce until DNS exists.
+
+**Contact page is now functional, not static.** New backend `contact` module
+(`backend-travel/src/contact/`): `contact_message` table (via real TypeORM migration
+`1784485157917-AddContactMessage` — generator also tried to emit a `trip_jam` table from an
+unrelated uncommitted entity; stripped it out), public `POST /api/contact` throttled 5/hr/IP with
+DTO validation, admin-only `GET /api/contact` + `PATCH /api/contact/:id/read`. Frontend: contact
+form (name/email/message, success state, 429-aware error copy) + emails are now mailto: links.
+Verified end-to-end: browser click-through → row in Postgres. Also added a small legal footer
+(© · Privacy · Terms · Contact) on **/home only** (user explicitly wants no site-wide footer);
+previously /contact was only reachable from Settings > About and the welcome page.
+
+**Env gotcha discovered:** local dev runs TWO Postgres instances — docker-compose maps its db to
+host port **5433**, while the backend `.env` points at a **native Postgres on 5432**. The Docker
+db has a stale parallel copy of the schema. Migrations and app data go to the native 5432 one.
+
+Files: frontend `legal.component.ts`, `home.component.{html,ts,scss}`,
+`trip-details.page.scss`, `place-details.page.scss`, `destination-detail.component.scss`;
+backend `src/contact/*` (new), `app.module.ts`, `src/migrations/1784485157917-AddContactMessage.ts`.
+
+## [2026-07-16] — Production-readiness audit + Vercel SSR config fix; committed and PR'd prior session's frontend work
+
+Full production-readiness audit (deploy config, env vars, monitoring, email, monetization,
+legal pages, test coverage, hardcoded URLs) — findings turned into a tracked checklist
+artifact (12 items across ship-blockers/first-week/can-wait tiers). One finding acted on
+this session:
+
+**Fixed a real Vercel SSR config drift.** Committed `vercel.json` was a mash-up: it used the
+documented SSR build command (`npm run build:consumer`) but with `framework: null` + an SPA
+catch-all rewrite from the documented CSR-fallback config — and that rewrite explicitly
+shadows SSR per `docs/DEPLOYMENT.md`'s own warning. Net effect: paying the cost of building
+an unused SSR server bundle every deploy while actually serving everything as a
+client-rendered shell — zero SEO benefit on destination/trip pages despite the extra build
+time. Switched to the documented SSR config (`framework: "angular"`, no rewrite). Verified
+locally before pushing: `npm run build:consumer` produces `browser/` + `server/` output;
+running the built SSR server directly confirmed real server-rendering
+(`ng-server-context="ssr"` on a dynamic route like `/destinations`, `"ssg"` on the
+prerendered homepage per `prerendered-routes.json`, and a genuine HTTP 404 — not 200 — on an
+unknown route). Not yet validated on an actual Vercel preview deploy — local Node execution
+isn't guaranteed identical to Vercel's serverless runtime, and the docs note SSR detection
+has misbehaved on this project before; PR #28 flags this as the remaining pre-merge check.
+
+**Corrected a false positive from my own audit**: initially flagged `NESTJS_API_URL` (read by
+`app/services/user_memory.py` in the AI service) as a ship-blocking silent-failure risk.
+On inspection, `get_user_context()` — the only function that reads that var — is dead code,
+never imported or called anywhere in the pipeline. So the missing env var has zero effect
+today; removed from the checklist. Worth noting the function itself (recommend against
+already-visited destinations, match usual budget/style from trip history) looks like a
+fully-built personalization feature that was never wired in — flagged to the user as a loose
+end, not actioned.
+
+Also committed and pushed three pieces of prior-session frontend work that had been sitting
+uncommitted: the chat-based AI trip planner restore + chip/LLM-extraction rewrite, the
+notification-polling-leak fix, and the vercel.json fix above — as three separate commits
+(`54f10e1`, `9a72e09`, `891141a`) on `security-hardening-and-fixes`, opened as
+[PR #28](https://github.com/prawinkrishna/Wander-waypoints/pull/28) against `develop` for
+the user to review/merge themselves.
+
+## [2026-07-15] — Facts layer + deterministic scheduling: stop the LLM guessing what's either free data or solvable math
+
+CEO-framing session: user asked why AI trip generation can't lean on public/free APIs
+instead of paying for and trusting an LLM to invent facts. Investigated options (Google
+Places already integrated for place verification; OpenTripMap rejected — free tier is
+non-commercial-only, blocks a monetized app; Apify rejected — the only genuinely new paid
+third-party dependency in the plan, for a "trending" signal that's a nice-to-have, not
+core; own-usage-data trending deferred as premature, not enough data yet). Landed on: real
+datasets/APIs for facts that don't change (visa, emergency numbers, currency, climate,
+holidays), Google Places ratings/reviews (already paid for) as the "popular places" signal
+instead of any new trending source, and — the biggest realization — that itinerary
+*scheduling* (which place on which day, at what time, with what travel time) isn't a
+language problem at all, it's the "Tourist Trip Design Problem" from operations research,
+solvable deterministically for free instead of "prompt-instructed and hoped for."
+
+**Phase 1 — Static facts (visa, emergency numbers, currency), zero cost:**
+- New `backend/ai-service/app/data/`: `visa_matrix.json` (39,402 origin→destination pairs
+  from `ilyankou/passport-index-dataset`, MIT), `emergency_numbers.json` (249 countries
+  from `EmergencyNumberAPI/data`, ODbL), `currencies.json` (246 countries from
+  `mledoze/countries`, ODbL) — all real datasets downloaded and verified this session, not
+  fabricated. See `app/data/ATTRIBUTION.md` for sources/licenses.
+- New `app/services/facts_service.py` — deterministic lookups (`visa_requirement()`,
+  `emergency_summary()`, `currency_summary()`), same fail-open pattern as
+  `knowledge_base.py`. Verified live: `IN→TH` = "Visa-free for stays up to 60 days"; `IN→US`
+  = "Visa required"; India emergency = "Police: 101; Fire: 101; Ambulance: 102; 112 also
+  works nationwide" — all real data, not invented.
+- `research_agent.py` — after the LLM call, **splices real values over the LLM's guesses**
+  for `visa_requirements`, `emergency_contacts.emergency_number`, and `currency` (post-hoc
+  overwrite, not a prompt instruction — guarantees correctness regardless of what the model
+  wrote). Visa rules, customs, emergency numbers were the highest-risk hallucination surface
+  (wrong emergency number is a safety issue, not just a quality one) — this closes the two
+  cheapest-to-fix of those (currency was also fixed but was lower-stakes).
+- NestJS: new `enrichWithCountryCodes()` in `ai-gateway.service.ts`, reusing the existing
+  `AffiliateService.getCountryCode()` city→ISO2 table (same one that already powers holiday
+  lookups) — resolves destination/origin to country codes and injects them into the AI
+  request body, same fail-open pattern as the existing `enrichWithUserPrefs()`.
+- Also fixed while in these files: stale comments in `agent_pipeline.py`/
+  `rag_agent_pipeline.py` claiming "TrendingAgent stays on Gemini" (false since the
+  2026-06-21 OpenRouter migration) and a stale "ChromaDB" docstring reference (removed,
+  it's a dict lookup now).
+
+**Phase 2 — Live facts (climate, holidays), reuses existing integrations:**
+- New `enrichWithRealFacts()` in `ai-gateway.service.ts`: climate via
+  `PlaceService.geocodePlaceName()` (Photon) → `DestinationService.getWeather()`
+  (Open-Meteo monthly normals, already used by destination guides) → a simple
+  temperature/rainfall heuristic derives a real "best months to visit" note instead of an
+  LLM guess.
+- Extracted holiday logic (previously private methods inline in `TripService`, including the
+  India static fallback since Nager.Date returns 204 for India) into a new standalone
+  `HolidaysService` (`src/holidays/`) so both `TripService` (trip-detail warning banner,
+  unchanged behavior) and the AI gateway can share one implementation — `TripService` now
+  delegates instead of duplicating.
+- **Verified live** (dev server + real network calls, no AI service needed for this part):
+  `dest_code=IN origin_code=IN`, `climate=yes holidays=1` — a Goa trip Aug 14–18 correctly
+  surfaced Independence Day (Aug 15) as an in-range holiday.
+- Python: `real_climate`/`real_holidays` spliced into research output the same way as
+  Phase 1's facts.
+
+**Phase 3 — Google Places cache + popularity ranking, no new vendor:**
+- New `PlaceFactsCache` entity/table (`src/places-cache/`, migration
+  `1784090615423-AddPlaceFactsCache`) — moved the Google Places fetch (7 category queries:
+  museum/temple/market/restaurant/beach/park/landmark) from Python's `RealFactsAgent` (which
+  used to call it live, every single generation) to NestJS, cache-first with a 30-day TTL.
+  Repeat requests for the same destination now hit Postgres instead of paying Google's
+  per-request Enterprise SKU price again.
+- Sort order is popularity-weighted (`rating × log10(reviewCount + 1)`) — this is what
+  answers "good places, most visited" without any separate trending-data source, using data
+  already flowing through the pipeline.
+- `enrichWithVerifiedPlaces()` injects the cached list into `generate-trip-v2`/`v3` request
+  bodies; `RealFactsAgent.run()` accepts a pre-fetched list and skips its own live fetch when
+  present (normalizes the gateway's camelCase shape to its existing snake_case internal
+  shape, so downstream consumers don't care which path the data took).
+- New `apply_verified_flags()` in `planning_agent.py` — the per-activity `is_verified` flag
+  used to be entirely LLM-asserted (i.e. meaningless, nothing checked it). Now it's computed
+  by matching each activity's `place_name` against the real verified-places list, in place,
+  after generation. Verified live in isolation: an LLM that lied in both directions (claimed
+  `false` for a real verified place, `true` for a fabricated one) got both corrected.
+- Note: `migration:generate` also caught an unrelated pre-existing drift (a `trip_jam`
+  entity file that exists on disk but was never added to `app.module.ts`'s live entities
+  array, so it's orphaned/unused). Deliberately left out of this migration — unrelated to
+  this feature, flagged here rather than silently bundled in or silently fixed.
+
+**Phase 4 — Deterministic scheduling (the big one): replaces the untrusted part of Planning:**
+- New `app/services/itinerary_scheduler.py` — no LLM call. Given `verified_places`: selects
+  a target count of places (pace × duration, interest-matched first via a small phrase→
+  category map), greedily clusters them geographically per day (avoids the "different corner
+  of the city each day" problem), routes each day's cluster nearest-neighbor style, and packs
+  real start times against each category's opening-hours window and lunch/dinner slots.
+  Travel time between consecutive stops is haversine distance × mode-specific assumed speed
+  (walk 4km/h, cab 20km/h, transit 15km/h, +20% buffer) — deliberately no new routing API,
+  consistent with this session's "no new third-party dependency" direction.
+- `planning_agent.py` restructured into two paths: when verified places exist and there's no
+  forced video-place list (which needs the old full-prompt "include every video place" rules
+  — kept unchanged for that case), it calls the scheduler for the structural skeleton, then
+  makes **one thin LLM call** whose only job is narrative text (trip title, summary, day
+  themes, activity descriptions/cost estimates) merged back over the untouched
+  times/coordinates/travel legs. The LLM never sees or touches feasibility in this path. Rate
+  -limit/service-unavailable errors from that one call propagate immediately rather than
+  wastefully retrying via the fallback path (which would just hit the same limit again).
+  Falls back to the original full single-call generation, unchanged, whenever there isn't
+  enough verified-place data to schedule from — the common case locally without a Google
+  Places key configured.
+- Verified in isolation with realistic Goa coordinates (North/Old/South Goa clusters): output
+  is chronologically ordered within each day, travel times matched hand-computed haversine
+  distances exactly (e.g. Se Cathedral → Fort Aguada, ~15km, correctly computed as 54 min at
+  cab speed), lunch and dinner both land in-window once a "force-insert if missed" fallback
+  was added. Verified the full pipeline wiring end-to-end with mocked sub-agents (real
+  coordinates flow through untouched, `is_verified` correctly re-derived, decoration text
+  merges in by position). Verified the two bypass conditions explicitly: video-import
+  (`extracted_places`) always uses the full-prompt path even with verified places present;
+  no-verified-places always falls back to the original full-prompt path unchanged.
+
+**Net effect**: of the 4 pipeline agents, only Planning still makes a "real" LLM call for
+structure — and even that call no longer decides times/places, only writes text over an
+already-correct schedule. Cost/reliability win (fewer, smaller LLM calls; free-tier rate
+limits hit less often); trust win (visa/emergency/currency are real data now, not
+guesses; `is_verified` actually means something); and itineraries are now genuinely
+feasible (real travel time, real opening hours) instead of "probably fine if the model
+behaved." Everything not yet fixed is explicitly flagged rather than silently left as a
+gap: visa/customs/emergency prose beyond what's spliced, and flight/journey estimates
+(`getting_there`/`getting_back`) — no free real-data source identified for either this
+session.
+
+## [2026-07-14] — Fixed unbounded notification-polling leak (user noticed via network tab)
+
+User asked why `GET /api/notifications/unread-count` kept firing. Root cause:
+`NotificationService.startPolling()` (`projects/shared/src/core/service/notification.service.ts`)
+created an RxJS `interval(30000)` subscription that was never stored or torn down. There's no
+persistent app shell — `<app-navbar>` is embedded directly in ~25 separate routed page templates —
+so Angular destroys/recreates `NavbarComponent` on every navigation, re-running `ngOnInit()` →
+`startPolling()` each time. Every page visit was stacking a brand-new, permanently-running poller
+on top of every previous one, and none of them stopped on logout either.
+
+Fix: added a `pollSub: Subscription | null` guard in `NotificationService` — `startPolling()` is
+now a no-op if a poll is already running, and a new `stopPolling()` unsubscribes it (wired into
+`NavbarComponent.onLogout()`). Verified precisely via Playwright + response `Date` headers across
+4 in-app navigations (Home→Discover→Destinations→Tools→Home, ~2.5 min): exactly one call every 30s
+on the dot (13:47:42, 48:12, 48:42, 49:12, 49:42, 50:12) — zero stacking, confirming a single
+surviving subscription across the whole session.
+
+## [2026-07-14] — Chat planner: hybrid chips + LLM slot extraction (replaces 3-question regex chat)
+
+Follow-up to the same-day "restored chat planner" work below — user wanted the just-restored
+`/plan` chat to actually be a good way to give trip details: tappable chips for the fast/common
+answers, but typing a full sentence should also work and fill several questions at once, with
+specific wishes (places, dishes, travel style) reaching the AI. Decided approach (user picked):
+hybrid chips + LLM extraction, capped at 4-5 exchanges.
+
+**Backend (`backend/ai-service`)**: new `POST /api/v1/extract-trip-intent` — single OpenRouter
+call (`GeminiService.extract_trip_intent`, mirrors `modify_trip_itinerary`'s prompt style) that
+pulls destination/duration/origin/date/party/budget/pace/interests/dietary/street-food/transport
+out of one free-text message plus any known slots (so it won't re-extract what's already set),
+and separately returns `notes` for anything that doesn't fit a slot. New schemas:
+`ExtractedTripSlots`, `ExtractTripIntentRequest/Response`. Also wired a previously-dead prompt
+channel: `AgentPipeline.generate()` (v2, `agent_pipeline.py`) had no `user_context` param at all
+(only the v3/RAG pipeline did) — added it, copying the same `additional_notes` injection
+`rag_agent_pipeline.py` already had. `AgentPipelineRequest`/`TripPreferences` both got a new
+`special_requests` field so free-form chat notes flow into v1/v2/v3 generation prompts.
+
+**Gateway (`backend/backend-travel/src/ai-gateway`)**: new pass-through `POST
+ai/extract-trip-intent` route (`@Body() body: any`, matching the v2/v3 precedent — a strict DTO
+under `forbidNonWhitelisted` would fight the evolving slot vocabulary; FastAPI's pydantic model
+is the real validator). No `enrichWithUserPrefs` on this route — the frontend already prefills
+known_slots from the profile itself, so server-side enrichment would just fight user corrections
+mid-chat.
+
+**Frontend (`Wander-waypoints`)**: `PlanTripComponent` fully rewritten from a 3-question
+regex-only chat into a 4-question + summary chip-driven engine (new
+`plan-trip/plan-questions.config.ts`): destination+duration, origin+date, party+budget,
+interests+food+street-food+transport, then a recap with a confirm chip. Each question is
+**skipped** once its slots are already filled (from profile prefill or a prior answer). Typed
+messages go through `AiService.extractTripIntent()` with a 12s timeout; on success the returned
+slots **overwrite** existing ones (typing = correction signal) and the chat jumps ahead however
+many questions that answered; on failure/timeout it falls back to the original regex parsers,
+scoped to whichever question is currently open, so the chat never gets stuck without an AI
+service. Also fixed a real bug while here: `AiService.generateTripV2()` was silently dropping
+`dietary_preference`, `street_food_preference`, and `home_city` from the request body even when
+callers passed them — added `special_requests` too.
+
+**Post-ship fix (same day, user caught it live)**: on the first question, duration has chips but
+destination is free-text-only — tapping "5 days" filled duration and left the question open
+(correctly, since destination was still missing), but nothing told the user a destination still
+needed to be typed, so it looked stuck. Fixed in `advanceIfDone()` (`plan-trip.component.ts`):
+after a chip tap that doesn't fully answer the question, if none of the remaining required slots
+have a chip (i.e. they're type-only, like `destination`/`origin`), push a short nudge message
+("Got it! And where are you headed? 🌍") so the next step is obvious. Verified live.
+
+Verified end-to-end via Playwright against local dev (AI service intentionally left down, no
+OPEN_ROUTER key locally, to exercise the fallback path): chip-only walkthrough completed
+correctly (destination→duration→month→party→budget→interests+food+transport→confirm), regex
+fallback correctly filled destination/origin from typed text when extraction was unreachable,
+question-skipping worked (tapping a chip that completed a question's last slot immediately
+advanced), and the final `generate-trip-v2` request body was inspected over the network and
+confirmed to carry `dietary_preference`, `inter_city_transport`, and phrase-mapped `interests` —
+the exact fields that were previously being dropped. **Not verified**: the actual multi-slot
+single-message extraction call (e.g. "me and my wife from Chennai in December, vegetarian, love
+temples" filling 5 slots from one sentence) — that requires a live OpenRouter call, which isn't
+available in this environment; the request/response wiring is in place but the LLM's real
+extraction quality is unverified. Worth a first-thing check next time a working `OPEN_ROUTER` key
+is available locally.
+
+## [2026-07-14] — Restored chat-based AI planner as a 4th create-trip mode
+
+User remembered a conversational chat flow for AI trip creation but could only find the 8-step
+"Plan with AI" wizard. Investigation traced it to commit `b1afbf7` (2026-07-09): when the new
+3-card mode-select screen was added to `/create-trip`, the separate chat-style planner at `/plan`
+(`PlanTripComponent`) was retired — its route silently became `redirectTo: 'create-trip'` — while
+the component itself (a working chat UI that asks 3 free-text questions, then calls the same
+`AiService.generateTripV2()`/`generateTrip()` + `TripService` methods as everything else) was left
+fully intact and still declared in `app.module.ts`, just unreachable.
+
+- `app-routing.module.ts`: `/plan` now renders `PlanTripComponent` again (`canActivate:
+  [authenticatedUserGuard]`) instead of redirecting to `/create-trip`.
+- `create-trip.component.html`/`.ts`: added a 4th mode card, "Chat with AI" ("Conversational" tag,
+  `forum` icon), calling a new `chatWithAI()` method that navigates to `/plan`.
+- `create-trip.component.scss`: `.mode-cards` grid changed from a fixed 3-column layout to
+  4-column desktop / 2-column tablet (`≤900px`) / 1-column mobile (`≤480px`); added
+  `--chat` icon/tag color variants using the existing Deep Charcoal (`#2D3748`) design-system color
+  (no new color introduced).
+- Verified end-to-end via Playwright against the local dev server (logged in through the existing
+  "Consumer (Mike)" dev-account button): all 4 cards render correctly at desktop and mobile widths,
+  "Chat with AI" lands on `/plan` and the chat UI correctly parses a reply and advances to the next
+  question, and "Plan with AI" still opens the unchanged 8-step wizard. Full AI generation
+  (the actual itinerary output) wasn't exercised — the local AI service isn't running (no
+  OPEN_ROUTER key configured), consistent with prior sessions' notes.
+- **Not touched**: a pre-existing text-parsing quirk in the chat flow's regex reply-parser (e.g.
+  "Goa for 5 days" echoes back as "Goa S for 5 days" in the AI's next message) — this is dormant
+  code that predates today's change and is out of scope; worth a look if this flow gets real usage.
 
 ## [2026-07-13] — Centralized every affiliate link into one config file
 
@@ -382,7 +695,7 @@ The most important findings came from testing guest/anonymous access on Trip Det
   a real trip as its owner, got `201 Created`.
 - **Stale page titles**, same root-cause pattern as prior sessions (missing `SeoService.setMetaTags()`
   call): 404 page, `/login/verify-email`, and both own- and other-user profile pages (`/profile` and
-  `/profile/:id` always showed generic "Profile | Trekio" instead of the viewed user's name). All
+  `/profile/:id` always showed generic "Profile | Rutera" instead of the viewed user's name). All
   four fixed; profile page now updates its title once the user record actually loads.
 
 **Investigated, no fix needed:**
@@ -480,7 +793,7 @@ dialog).
   the correct follower count).
 - **Stale page titles on forgot-password and reset-password**, same root-cause pattern as sessions
   3/4 (missing `SeoService.setMetaTags()`). Added `ngOnInit()` calls to both components. Verified via
-  reload: browser tab now shows "Forgot password | Trekio" / correct titles instead of the static
+  reload: browser tab now shows "Forgot password | Rutera" / correct titles instead of the static
   fallback.
 
 **Investigated, no fix needed:**
@@ -734,7 +1047,7 @@ were not exercised — everything else was.
   variants (`add-place-dialog.component.scss`).
 - **Stale page `<title>` on several routes** — `/create-trip`, `/onboarding`, and `/profile` never
   called `SeoService.setMetaTags()`, so the browser tab kept showing whatever the previous page
-  (usually "Sign in | Trekio") had set. Added `setMetaTags()` calls to all three
+  (usually "Sign in | Rutera") had set. Added `setMetaTags()` calls to all three
   (`create-trip.component.ts`, `onboarding.component.ts`, `user-profile.component.ts`).
 - **Notification bell badge not exposed to screen readers** — `matBadge` count sat inside an
   `aria-hidden` `mat-icon` with a static "Notifications" `aria-label` on the button, so the unread
@@ -805,7 +1118,7 @@ Full rebuild of `pages/profile/` matching the Claude Design handoff. The old com
 - `profile.component.scss` — full rewrite: Bricolage Grotesque (display) + Hanken Grotesk (body), design vars ($accent #48BB78, $page-bg #F6F5F2, $card-bg #fff, $accent-tint, $accent-border), all section styles
 - `profile.module.ts` — removed unused `CreateTripDialogComponent`, `MatDialogModule`, and other unused Material imports
 
-**Design source:** `/Users/prawin/Downloads/design_handoff_trekio 2/Trekio Profile.dc.html`
+**Design source:** `/Users/prawin/Downloads/design_handoff_rutera 2/Rutera Profile.dc.html`
 
 ---
 
@@ -1206,7 +1519,7 @@ configured, the proxy threw and the dropdown showed nothing — looked like ther
 - Returns the **exact same `{ places: [{ id, displayName:{text}, formattedAddress, location:{latitude,longitude} }] }`** shape Google returned, so **no frontend changes** were needed — all 4 consumers (`map.service`, `place-search.service`, navbar, place-search-dialog) work unchanged.
 - Location bias: uses center of the visible map `bounds` when sent, else India centroid (lat 22, lon 79) so local results rank first.
 - Photon coords are `[lon, lat]` (swapped vs lat/lng) — handled in the mapping.
-- Polite `User-Agent: Trekio/1.0` header (OSM etiquette), 5s timeout, never throws (returns `{ places: [] }` on error → empty dropdown, not a 500).
+- Polite `User-Agent: Rutera/1.0` header (OSM etiquette), 5s timeout, never throws (returns `{ places: [] }` on error → empty dropdown, not a 500).
 - `GOOGLE_MAPS_API_KEY` no longer required for place search. `geocodePlaceName()` (AI-trip coord verification) keeps working since the response shape is preserved — now also free.
 
 **Verified live:** "Baga Beach" → Baga Beach, Calangute, Goa (15.557, 73.751); bounds-biased "market" → Goa results first; empty query → `{ places: [] }` no error.
@@ -1241,7 +1554,7 @@ configured, the proxy threw and the dropdown showed nothing — looked like ther
 
 **Follow-up fixes (same day):**
 - **Switched Commons API** from MediaWiki `generator=search` to the cleaner Wikimedia Core REST (`api.wikimedia.org/core/v1/commons/search/page`) — returns thumbnails directly.
-- **Root cause of "no images":** Wikimedia silently returns an empty body to the default `axios` User-Agent. Fixed by sending `User-Agent: Trekio/1.0` on all Wikimedia calls.
+- **Root cause of "no images":** Wikimedia silently returns an empty body to the default `axios` User-Agent. Fixed by sending `User-Agent: Rutera/1.0` on all Wikimedia calls.
 - **Root cause of "wrong images" (Basilica showing Taj Mahal):** AI trip generation stores a generic Unsplash stock photo in `place.imageUrl` (several were literally the Taj Mahal). The frontend prioritized that stored image over the real fetch. Fixed in `trip-details.page.ts`:
   - `getPlaceImage()` now prefers the place-specific Wikipedia/Commons photo for landmarks (Beach/Fort/Church/Market/Viewpoint/etc.), and only keeps the stored stock photo for food/lodging categories (Restaurant/Hotel/Cafe/Bar) where a name search returns junk.
   - `loadAllPlaceImages()` skips fetching for those generic categories.
@@ -2044,7 +2357,7 @@ now / personalization later; **no embeddings** in phase 1; everything off Gemini
 - `backend/backend-travel/src/agency-application/agency-application.controller.ts` — 5 endpoints under `POST/GET/PATCH /api/agency-application`
 - `backend/backend-travel/src/agency-application/agency-application.module.ts`
 - `backend/backend-travel/src/app.module.ts` — `AgencyApplication` entity + `AgencyApplicationModule` registered
-- `backend/backend-travel/src/seed/seed.service.ts` — added admin user (`admin@trekio.com` / `password123`, role: ADMIN); added `DELETE FROM agency_application` to `clearDatabase()`
+- `backend/backend-travel/src/seed/seed.service.ts` — added admin user (`admin@rutera.com` / `password123`, role: ADMIN); added `DELETE FROM agency_application` to `clearDatabase()`
 
 **Travel Agent Request Access — Frontend:**
 - `Wander-waypoints/src/app/core/service/agency-application.service.ts` — Angular HTTP client service
@@ -2063,7 +2376,7 @@ now / personalization later; **no embeddings** in phase 1; everything off Gemini
 # 1. Get admin JWT
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@trekio.com","password":"password123"}'
+  -d '{"email":"admin@rutera.com","password":"password123"}'
 
 # 2. List pending applications
 curl http://localhost:3000/api/agency-application?status=pending \
