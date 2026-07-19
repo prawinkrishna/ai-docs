@@ -1,4 +1,4 @@
-# Trekio Deployment Guide
+# Rutera Deployment Guide
 
 ## Architecture
 
@@ -96,7 +96,7 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 | Setting | Value |
 |---------|-------|
 | **Repo** | `backend-travel` |
-| **Branch** | `treakio-v1` |
+| **Branch** | `develop` — auto-deploys on every merge |
 | **Runtime** | Node |
 | **Build Command** | `npm install --include=dev && npx nest build` |
 | **Start Command** | `node dist/main.js` |
@@ -130,7 +130,7 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 | `MAIL_PORT` | SMTP port (e.g., `587`) | For emails |
 | `MAIL_USER` | SMTP username | For emails |
 | `MAIL_PASSWORD` | SMTP password/app password | For emails |
-| `MAIL_FROM` | From address (e.g., `Trekio <noreply@trekio.com>`) | For emails |
+| `MAIL_FROM` | From address (e.g., `Rutera <noreply@rutera.app>`) | For emails |
 | `YOUTUBE_API_KEY` | YouTube Data API key | Optional |
 
 ### AI Service — Render
@@ -187,19 +187,26 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 
 ## Common Operations
 
-### Applying schema changes (no migration framework yet)
+### Applying schema changes
 
-The project has **no TypeORM migration framework** — schema is managed via the
-`TYPEORM_SYNC` flag. There are two situations:
+The project now has a **real TypeORM migration framework** (`src/migrations/`, run via
+`npm run migration:run -d src/data-source.ts`). New schema changes should ship as a generated
+migration (`npm run migration:generate`), not the `TYPEORM_SYNC` toggle below.
 
-- **Fresh/empty prod DB:** set `TYPEORM_SYNC=true` for the first boot so all tables are
-  created from the entities, then **set it back to `false`** and redeploy.
-- **Existing prod DB needing new tables/columns:** the safe additive path is to briefly set
-  `TYPEORM_SYNC=true`, deploy, confirm the new objects exist, then set it back to `false`.
-  TypeORM sync is additive for new tables/columns but **can occasionally drop or alter**
-  existing ones — take a Neon branch/snapshot first, and verify after.
+Render's **free instance tier doesn't support pre-deploy commands** (paid-tier only), so
+`Start Command` (`node dist/main.js`) does **not** run pending migrations automatically —
+there's no hook to run them before/during deploy. Until upgraded to a paid Render plan (or the
+Start Command is changed to `npm run migration:run -d dist/data-source.js && node dist/main.js`,
+which would run migrations on every boot — safe/idempotent, but no traffic-switch gate on
+failure like a real pre-deploy hook), **new migrations must be run manually** against the prod
+Neon DB after merging: pull the `DB_*` env vars from Render's dashboard into a local `.env`
+(or export them inline) and run `npm run migration:run` from a machine with network access to
+Neon (Neon is reachable from anywhere, not Render-network-locked).
 
-**Schema added since the last documented deploy** (these need the toggle above on an existing DB):
+**Historical schema changes** (before migrations existed, applied via the `TYPEORM_SYNC` toggle
+— briefly set `TYPEORM_SYNC=true`, deploy, confirm the new objects exist, then set back to
+`false`; sync is additive for new tables/columns but can occasionally drop or alter existing
+ones, so a Neon branch/snapshot first is safer):
 - `agency_members` table (Team & Roles).
 - `destination` table extended: `highlights`, `gettingThere`, `money`, `health`, `festivals`,
   `scams`, `faq`, `affiliates`, `geo`, plus tree fields (`parentDestinationId`, `kind`, `path`,

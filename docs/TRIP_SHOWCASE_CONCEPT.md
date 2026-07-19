@@ -4,15 +4,15 @@
 > next-session TODO in project memory — scope locked, plan not yet written. Nothing in this doc
 > describes current app behavior.
 >
-> **"Create journeys worth sharing."** — Trekio tagline
+> **"Create journeys worth sharing."** — Rutera tagline
 >
-> This document defines how Trekio users will turn their trips into shareable visual content that markets the app organically.
+> This document defines how Rutera users will turn their trips into shareable visual content that markets the app organically.
 
 ---
 
 ## The Big Idea
 
-Every trip planned on Trekio becomes a **shareable story**. Before the trip, it's hype. After the trip, it's a boast. Either way, it's beautiful content that makes people ask: *"How did you make that?"* — and the answer is always Trekio.
+Every trip planned on Rutera becomes a **shareable story**. Before the trip, it's hype. After the trip, it's a boast. Either way, it's beautiful content that makes people ask: *"How did you make that?"* — and the answer is always Rutera.
 
 Three content modes:
 
@@ -45,7 +45,7 @@ FRAME 1 (0-2s)
 │   (typewriter text) │
 │                     │
 │                     │
-│         trekio      │
+│         rutera      │
 └─────────────────────┘
 Transition: Quick zoom burst
 
@@ -102,10 +102,10 @@ FRAME 5 (12-15s)
 │                     │
 │  ┌───────────────┐  │
 │  │ Plan yours at │  │
-│  │  trekio.com   │  │
+│  │  rutera.com   │  │
 │  │   [QR CODE]   │  │
 │  └───────────────┘  │
-│       ── trekio     │
+│       ── rutera     │
 └─────────────────────┘
 ```
 
@@ -119,7 +119,7 @@ FRAME 5 (12-15s)
 **Best for:** Instagram Reels, Facebook
 **Duration:** 15-30 seconds
 
-This is the signature feature. Users upload their own photos from the trip, and Trekio arranges them into a cinematic recap video that follows their itinerary.
+This is the signature feature. Users upload their own photos from the trip, and Rutera arranges them into a cinematic recap video that follows their itinerary.
 
 #### Storyboard:
 
@@ -135,7 +135,7 @@ FRAME 1 (0-2s)
 │                     │
 │  7 days · 5 cities  │
 │  · 12 places        │
-│         ── trekio   │
+│         ── rutera   │
 └─────────────────────┘
 Transition: Page turn / dissolve
 
@@ -235,7 +235,7 @@ FRAME 6 (13-15s) — FINALE
 │   caption)          │
 │                     │
 │  Planned with       │
-│  trekio ✦           │
+│  rutera ✦           │
 │  [QR CODE]          │
 │                     │
 └─────────────────────┘
@@ -243,7 +243,7 @@ FRAME 6 (13-15s) — FINALE
 
 **How photos get in:**
 - User uploads photos to each day/place in their itinerary (new feature needed)
-- Or: user selects photos from phone gallery, Trekio maps them to places by date/location metadata
+- Or: user selects photos from phone gallery, Rutera maps them to places by date/location metadata
 - Fallback: if no user photos, use place stock images from the itinerary data (`place.imageUrl`)
 
 **Audio vibe:** Chill lo-fi, cinematic ambient, or trending reel audio
@@ -338,8 +338,8 @@ FRAME 5 (12-15s) — TRIP SUMMARY
 │  ━━━━━━━━━━━━━━━━   │
 │                     │
 │  Plan yours →       │
-│  trekio.com [QR]    │
-│         ── trekio   │
+│  rutera.com [QR]    │
+│         ── rutera   │
 └─────────────────────┘
 ```
 
@@ -397,7 +397,7 @@ FRAME 5 (8-10s) — ALL PHOTOS + LABEL
 │                     │
 │  "BALI 2026"       │
 │  @username          │
-│  made with trekio   │
+│  made with rutera   │
 └─────────────────────┘
 
 FRAME 6 (10-12s) — CTA
@@ -406,7 +406,7 @@ FRAME 6 (10-12s) — CTA
 │  (all photos blur)  │
 │                     │
 │  "Plan your own"    │
-│    trekio.com       │
+│    rutera.com       │
 │     [QR CODE]       │
 │                     │
 │                     │
@@ -422,7 +422,7 @@ FRAME 6 (10-12s) — CTA
 ### Flow 1: Pre-Trip (Hype Mode)
 
 ```
-User creates trip on Trekio
+User creates trip on Rutera
          │
          ▼
 Trip Details Page → clicks ✨ "Create Showcase" button
@@ -454,7 +454,7 @@ Trip Details Page → clicks ✨ "Create Showcase" button
 User returns from trip
          │
          ▼
-Opens trip on Trekio → clicks ✨ "Create Showcase"
+Opens trip on Rutera → clicks ✨ "Create Showcase"
          │
          ▼
 Selects "BOAST" mode
@@ -509,7 +509,7 @@ Preview → Download → Share to Instagram
 
 The video/reel format is key. Static screenshots don't perform on Instagram — reels get 2-3x the reach. By generating actual video content with transitions, music sync, and cinematic framing, we give users something they genuinely can't make themselves in 30 seconds.
 
-### The Trekio Marketing Loop
+### The Rutera Marketing Loop
 
 ```
 User creates trip
@@ -524,10 +524,10 @@ Posts to Instagram/Facebook
 Friends see beautiful travel content
     │
     ▼
-Notice "made with trekio" + QR code
+Notice "made with rutera" + QR code
     │
     ▼
-Scan QR / visit trekio.com
+Scan QR / visit rutera.com
     │
     ▼
 Sign up → Create their own trip → Generate showcase → Post...
@@ -540,18 +540,18 @@ Sign up → Create their own trip → Generate showcase → Post...
 ## Example Scenarios
 
 ### Scenario 1: Priya's Bali Countdown
-Priya just booked a 7-day Bali trip through Trekio. She's excited and wants to post about it.
+Priya just booked a 7-day Bali trip through Rutera. She's excited and wants to post about it.
 
-She opens her trip → taps "Create Showcase" → picks **Countdown** template → Story format. The preview shows a gorgeous reel: plane animation, Bali beach photo zooming in, giant "IN 23 DAYS" text, then her trip stats (5 places, 3 hotels, 7 days), ending with the Trekio QR code.
+She opens her trip → taps "Create Showcase" → picks **Countdown** template → Story format. The preview shows a gorgeous reel: plane animation, Bali beach photo zooming in, giant "IN 23 DAYS" text, then her trip stats (5 places, 3 hotels, 7 days), ending with the Rutera QR code.
 
-She downloads it, opens Instagram, posts it as a Story. 47 friends view it. 3 DM her asking "what app is that?" She sends them to trekio.com.
+She downloads it, opens Instagram, posts it as a Story. 47 friends view it. 3 DM her asking "what app is that?" She sends them to rutera.com.
 
 ### Scenario 2: Rahul's Japan Recap
 Rahul just came back from a 10-day Japan trip. He has 200+ photos on his phone.
 
-He opens his trip on Trekio → taps "Create Showcase" → picks **Travel Boast** mode. Trekio shows his itinerary day by day and asks him to add photos. He picks 2-3 best photos per city. Trekio generates a 20-second cinematic reel: Tokyo → Kyoto → Osaka, with his actual photos, smooth transitions, day labels, and a "Japan was incredible" caption at the end.
+He opens his trip on Rutera → taps "Create Showcase" → picks **Travel Boast** mode. Rutera shows his itinerary day by day and asks him to add photos. He picks 2-3 best photos per city. Rutera generates a 20-second cinematic reel: Tokyo → Kyoto → Osaka, with his actual photos, smooth transitions, day labels, and a "Japan was incredible" caption at the end.
 
-He posts it as an Instagram Reel. It gets 500+ views because reels with travel content perform well. The "made with trekio" watermark is visible but tasteful. 12 people scan the QR code.
+He posts it as an Instagram Reel. It gets 500+ views because reels with travel content perform well. The "made with rutera" watermark is visible but tasteful. 12 people scan the QR code.
 
 ### Scenario 3: Maya's Quick Story
 Maya is on Day 3 of her Kerala trip. She wants to share a quick story.
@@ -562,7 +562,7 @@ She opens her trip → "Create Showcase" → picks **Polaroid Drop** → Story f
 
 ## Visual Language & Brand Integration
 
-### How Trekio Appears in Content
+### How Rutera Appears in Content
 
 The branding is **subtle but scannable**:
 
@@ -576,22 +576,22 @@ The branding is **subtle but scannable**:
 │                                         │
 │                                         │
 │  ─────────────────────────────────────  │
-│  trekio ✦              [QR] [QR] [QR]  │
+│  rutera ✦              [QR] [QR] [QR]  │
 │  Plan your trip →       [QR] [QR] [QR]  │
-│  trekio.com             [QR] [QR] [QR]  │
+│  rutera.com             [QR] [QR] [QR]  │
 └─────────────────────────────────────────┘
 
 Branding bar: ~10-12% of frame height
 Logo: small, clean, bottom-left
-QR code: bottom-right, links to the trip or trekio.com
-CTA: "Plan your trip at trekio.com"
+QR code: bottom-right, links to the trip or rutera.com
+CTA: "Plan your trip at rutera.com"
 ```
 
 **Rules:**
 - Branding never covers the main content
 - QR code always present (this is the conversion mechanism)
-- Logo uses the Trekio mint green (#48BB78) on dark, white on light
-- "made with trekio" can be toggled off by user (but on by default)
+- Logo uses the Rutera mint green (#48BB78) on dark, white on light
+- "made with rutera" can be toggled off by user (but on by default)
 - No aggressive watermarks — if it looks spammy, people won't share it
 
 ### Color Usage in Templates
@@ -700,7 +700,7 @@ For the "Travel Boast" mode to work, users need a way to attach their own photos
 
 ### Option B: Bulk Upload + Auto-Sort
 - User dumps all trip photos at once
-- Trekio reads EXIF date/GPS from each photo
+- Rutera reads EXIF date/GPS from each photo
 - Matches photos to itinerary places by date + proximity
 - User reviews/adjusts the mapping
 - More magical UX, but more complex to build
@@ -1024,7 +1024,7 @@ The AI doesn't generate from nothing — it selects and combines from a curated 
 | Template fatigue after a few months | Always fresh — AI evolves with trends |
 | One-size-fits-all colors | Colors matched to destination culture |
 | Generic decorative elements | Region-specific visual identity |
-| Influencers recognize "that's a Trekio template" | Every output looks custom-designed |
+| Influencers recognize "that's a Rutera template" | Every output looks custom-designed |
 
 ### Mood Selection (Optional User Input)
 
@@ -1124,7 +1124,7 @@ AI-generated designs need guardrails to ensure quality:
 
 Every travel influencer gets the same DM hundreds of times: *"Can you send me your itinerary?"*. Today they either ignore it, paste a list, or sell a PDF guide. All friction-heavy.
 
-**How it works on Trekio:**
+**How it works on Rutera:**
 
 ```
 Influencer shares showcase video on Instagram
@@ -1133,7 +1133,7 @@ Influencer shares showcase video on Instagram
 Follower watches → scans QR code
         │
         ▼
-Lands on PUBLIC TRIP PAGE (trekio.com/trip/{id})
+Lands on PUBLIC TRIP PAGE (rutera.com/trip/{id})
         │
         ▼
 ┌─────────────────────────────────────────┐
@@ -1154,7 +1154,7 @@ Lands on PUBLIC TRIP PAGE (trekio.com/trip/{id})
 │  ┌─────────────────────────────────┐    │
 │  │  📋 COPY THIS TRIP             │    │
 │  │  Get this exact itinerary in    │    │
-│  │  your Trekio account            │    │
+│  │  your Rutera account            │    │
 │  └─────────────────────────────────┘    │
 │                                         │
 │  ┌─────────────────────────────────┐    │
@@ -1178,7 +1178,7 @@ Follower books hotels/flights through the trip
 INFLUENCER EARNS AFFILIATE COMMISSION 💰
 ```
 
-**This changes Trekio from "a tool influencers use" to "a platform influencers earn from."** Canva can't book a hotel. CapCut can't earn you commission. That's the moat.
+**This changes Rutera from "a tool influencers use" to "a platform influencers earn from."** Canva can't book a hotel. CapCut can't earn you commission. That's the moat.
 
 ### Affiliate Commission System
 
@@ -1196,13 +1196,13 @@ No serious influencer posts content with someone else's logo dominating. For inf
 
 | Setting | Options |
 |---------|---------|
-| **Logo** | Replace Trekio logo with their own logo |
+| **Logo** | Replace Rutera logo with their own logo |
 | **Colors** | Override template accent colors with their brand palette |
 | **Fonts** | Choose from extended font library |
-| **CTA text** | Custom text instead of "Plan your trip at trekio.com" |
-| **Branding level** | "Powered by Trekio" (tiny) / "made with trekio" / hidden entirely |
+| **CTA text** | Custom text instead of "Plan your trip at rutera.com" |
+| **Branding level** | "Powered by Rutera" (tiny) / "made with rutera" / hidden entirely |
 
-Regular users keep Trekio branding (this is the free marketing channel). Influencer/agency tier unlocks white-labeling.
+Regular users keep Rutera branding (this is the free marketing channel). Influencer/agency tier unlocks white-labeling.
 
 ### Story Series (Multi-Slide Auto-Generation)
 
@@ -1228,7 +1228,7 @@ Downloaded as a ZIP of 5 images or 5 short videos.
 
 ### AI-Generated Captions + Hashtags
 
-When generating a showcase, Trekio also generates a ready-to-paste Instagram caption:
+When generating a showcase, Rutera also generates a ready-to-paste Instagram caption:
 
 ```
 Example output:
@@ -1268,7 +1268,7 @@ Display:
 └─────────────────────┘
 
 Shows on: public trip page, showcase videos,
-influencer's Trekio profile
+influencer's Rutera profile
 ```
 
 ### Follower Analytics Dashboard
@@ -1300,11 +1300,11 @@ influencer's Trekio profile
 
 ### Trending Destinations Data
 
-Show influencers what destinations are trending on Trekio — proprietary data they can't get elsewhere:
+Show influencers what destinations are trending on Rutera — proprietary data they can't get elsewhere:
 
 ```
 ┌─────────────────────────────────┐
-│  🔥 TRENDING ON TREKIO          │
+│  🔥 TRENDING ON RUTERA          │
 │                                 │
 │  1. Albania        ↑ 420%       │
 │  2. Vietnam        ↑ 280%       │
@@ -1330,7 +1330,7 @@ Same showcase engine, different user and goal. Agencies use showcase videos to *
 ### How Agencies Use It
 
 ```
-Agency creates trip package on Trekio
+Agency creates trip package on Rutera
 (e.g., "7 Days Bali — ₹45,000/person")
         │
         ▼
@@ -1357,10 +1357,10 @@ Agency posts video on Instagram / Facebook / WhatsApp Status
 Customer sees it → scans QR → lands on trip page
         │
         ▼
-Books directly through the agency on Trekio
+Books directly through the agency on Rutera
         │
         ▼
-Agency gets the customer. Trekio gets a platform fee.
+Agency gets the customer. Rutera gets a platform fee.
 ```
 
 ### Style 5: "Trip Package" Template (Agency-Specific)
@@ -1429,7 +1429,7 @@ FRAME 4 (9-12s) — PRICE + CTA
 │  💬 WhatsApp for enquiry       │
 │                                 │
 │  [Agency Logo]  [QR CODE]      │
-│  Powered by Trekio              │
+│  Powered by Rutera              │
 └─────────────────────────────────┘
 ```
 
@@ -1444,16 +1444,16 @@ FRAME 4 (9-12s) — PRICE + CTA
 | **Trust signal** | Verified Trip badge | Agency rating, reviews, years in business |
 | **Video vibe** | Aspirational, cinematic, personal | Professional, informative, deal-focused |
 | **Unique templates** | Travel Boast, Countdown, Polaroid | Trip Package |
-| **Revenue model** | Affiliate commission on follower bookings | Direct bookings through Trekio |
+| **Revenue model** | Affiliate commission on follower bookings | Direct bookings through Rutera |
 | **Analytics** | QR scans, trip copies, commission earned | QR scans, enquiries, bookings, revenue |
 | **Contact info** | Social handles | Phone, WhatsApp, email, office address |
 
 ### Why Agencies Will Love This
 
-Most small/mid travel agencies in India market on **WhatsApp and Instagram with badly designed Canva posts**. Trekio auto-generates professional video content from their trip data — no design skills needed.
+Most small/mid travel agencies in India market on **WhatsApp and Instagram with badly designed Canva posts**. Rutera auto-generates professional video content from their trip data — no design skills needed.
 
 ```
-CURRENT AGENCY MARKETING          VS          WITH TREKIO
+CURRENT AGENCY MARKETING          VS          WITH RUTERA
 ┌─────────────────────┐          ┌─────────────────────┐
 │  Generic Canva post │          │  Cinematic video     │
 │  with stock photo   │          │  with real places    │
@@ -1521,10 +1521,10 @@ This is the **most important page for growth**. Every QR code in every showcase 
 │  ┌─────────────────────────────────┐           │
 │  │  📋 COPY THIS TRIP              │           │
 │  │  Get this exact itinerary in    │           │
-│  │  your Trekio account → Sign up  │           │
+│  │  your Rutera account → Sign up  │           │
 │  └─────────────────────────────────┘           │
 │                                                 │
-│  ── trekio · Create journeys worth sharing ──  │
+│  ── rutera · Create journeys worth sharing ──  │
 │                                                 │
 └─────────────────────────────────────────────────┘
 ```
@@ -1545,7 +1545,7 @@ This is the **most important page for growth**. Every QR code in every showcase 
 ```
 ┌─────────────────────────────────────────────────┐
 │                                                 │
-│               TREKIO REVENUE                    │
+│               RUTERA REVENUE                    │
 │                                                 │
 │  ┌─────────────┐  ┌────────────┐  ┌──────────┐ │
 │  │ INFLUENCER  │  │  AGENCY    │  │  USER    │ │
@@ -1556,8 +1556,8 @@ This is the **most important page for growth**. Every QR code in every showcase 
 │  │ commission  │  │ booking or │  │ video is │ │
 │  │ on follower │  │ monthly    │  │ a free   │ │
 │  │ bookings.   │  │ subscription│ │ ad for   │ │
-│  │             │  │ for premium│  │ Trekio.  │ │
-│  │ Trekio keeps│  │ features.  │  │          │ │
+│  │             │  │ for premium│  │ Rutera.  │ │
+│  │ Rutera keeps│  │ features.  │  │          │ │
 │  │ the rest.   │  │            │  │ QR scans │ │
 │  │             │  │            │  │ → signups│ │
 │  └─────────────┘  └────────────┘  └──────────┘ │
@@ -1565,10 +1565,10 @@ This is the **most important page for growth**. Every QR code in every showcase 
 └─────────────────────────────────────────────────┘
 ```
 
-| Stream | Source | Trekio Earns |
+| Stream | Source | Rutera Earns |
 |--------|--------|-------------|
-| Influencer affiliate | Follower books hotel/flight via copied trip | Trekio takes cut of booking commission |
-| Agency platform fee | Agencies use Trekio for marketing + bookings | Monthly subscription or per-booking fee |
+| Influencer affiliate | Follower books hotel/flight via copied trip | Rutera takes cut of booking commission |
+| Agency platform fee | Agencies use Rutera for marketing + bookings | Monthly subscription or per-booking fee |
 | Organic user growth | Every shared video is a free ad with QR code | New user signups → future bookings |
 
 ---
@@ -1578,7 +1578,7 @@ This is the **most important page for growth**. Every QR code in every showcase 
 | Feature | Free User | Influencer Tier | Agency Tier |
 |---------|-----------|----------------|-------------|
 | Showcase videos | 4 templates | 4 templates + more added regularly | 5 templates (incl. Trip Package) |
-| Branding | Trekio branding (always shown) | Custom branding / white-label | Agency branding / white-label |
+| Branding | Rutera branding (always shown) | Custom branding / white-label | Agency branding / white-label |
 | Formats | Story, Post | Story, Post, Reel + Story Series | Story, Post, Reel + Story Series |
 | AI Captions | Basic | Advanced + hashtag research | Advanced + deal-focused copy |
 | Copy My Trip | Can copy others' trips | Earns affiliate when others copy theirs | N/A (uses direct booking) |
@@ -1594,11 +1594,11 @@ This is the **most important page for growth**. Every QR code in every showcase 
 
 ### Scenario 1: Priya the Influencer (85K followers)
 
-Priya planned a 7-day Bali trip on Trekio. Before leaving, she generates a **Countdown** reel — "IN 14 DAYS" with Bali beach footage and her trip stats. Posts it as an Instagram Reel. Gets 12K views.
+Priya planned a 7-day Bali trip on Rutera. Before leaving, she generates a **Countdown** reel — "IN 14 DAYS" with Bali beach footage and her trip stats. Posts it as an Instagram Reel. Gets 12K views.
 
 After the trip, she uploads her photos to each day, generates a **Travel Boast** reel — cinematic recap of her actual trip, day by day, with transport transitions (plane from Mumbai, car to Ubud, boat to Nusa Penida). Adds her own logo. Posts it. Gets 45K views.
 
-Her caption (AI-generated, edited by her) includes "Full itinerary in bio — copy my exact trip on Trekio 👆"
+Her caption (AI-generated, edited by her) includes "Full itinerary in bio — copy my exact trip on Rutera 👆"
 
 **Results after 30 days:**
 - 847 QR scans
@@ -1606,13 +1606,13 @@ Her caption (AI-generated, edited by her) includes "Full itinerary in bio — co
 - 28 hotel bookings through her trip
 - ₹33,600 affiliate commission earned
 
-She's now a Trekio power user who actively promotes the platform because it makes her money.
+She's now a Rutera power user who actively promotes the platform because it makes her money.
 
 ### Scenario 2: Wanderlust Travels (Small Agency, Jaipur)
 
 A 5-person travel agency that currently markets on WhatsApp with basic Canva flyers.
 
-They create 3 trip packages on Trekio (Bali, Manali, Kerala). For each, they generate a **Trip Package** video — agency logo intro, destination footage, inclusions list, ₹45,000/person price card, "Book Now" QR code, WhatsApp number.
+They create 3 trip packages on Rutera (Bali, Manali, Kerala). For each, they generate a **Trip Package** video — agency logo intro, destination footage, inclusions list, ₹45,000/person price card, "Book Now" QR code, WhatsApp number.
 
 They post all 3 on Instagram and share on WhatsApp Status every week.
 
@@ -1626,7 +1626,7 @@ They post all 3 on Instagram and share on WhatsApp Status every week.
 
 Rahul is not an influencer. He just went on a Japan trip with friends and wants to share it.
 
-He opens his trip → generates a **Polaroid Drop** Story with his photos. Default Trekio branding. Downloads it, posts to Instagram. 47 friends see it, 3 scan the QR, 1 signs up on Trekio.
+He opens his trip → generates a **Polaroid Drop** Story with his photos. Default Rutera branding. Downloads it, posts to Instagram. 47 friends see it, 3 scan the QR, 1 signs up on Rutera.
 
 Small numbers, but multiplied across thousands of users = massive organic growth.
 
@@ -1638,7 +1638,7 @@ Most travel apps let you share a link or a static image. Nobody generates **vide
 
 **Why this beats Canva/CapCut:**
 
-Canva and CapCut are **blank canvases**. Users start from scratch every time. Trekio is a **data engine** — it knows the trip, the places, the dates, the transport, the costs. It generates content that would take hours to build manually:
+Canva and CapCut are **blank canvases**. Users start from scratch every time. Rutera is a **data engine** — it knows the trip, the places, the dates, the transport, the costs. It generates content that would take hours to build manually:
 
 - Animated route maps between actual cities with real transport modes
 - Auto-populated dates, city names, ratings
@@ -1652,7 +1652,7 @@ Canva can't book a hotel. CapCut can't earn you commission. That's the moat.
 **Spotify Wrapped analogy:**
 - Spotify Wrapped works because it's personalized, beautiful, and effortless
 - Trip Showcase is your "Travel Wrapped" — personalized to YOUR trip, designed beautifully, generated in one tap
-- Every December, Spotify dominates social feeds. Every vacation season, Trekio could too
+- Every December, Spotify dominates social feeds. Every vacation season, Rutera could too
 
 ---
 

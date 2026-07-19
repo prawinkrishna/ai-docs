@@ -1,6 +1,6 @@
 # Setup Guide
 
-Step-by-step instructions to run Trekio locally.
+Step-by-step instructions to run Rutera locally.
 
 ---
 
@@ -189,7 +189,7 @@ npm install
 npm run start
 ```
 
-Verify: `http://localhost:4200` shows the Trekio welcome page.
+Verify: `http://localhost:4200` shows the Rutera welcome page.
 
 ---
 

@@ -44,9 +44,9 @@ Wander-waypoints/                  (Angular workspace)
 Both apps use the same JWT. Today the token is in **localStorage**, which is **per-origin** — a user
 logged into the consumer app would NOT be logged into the studio app if they're on different origins.
 Options (decide at execution):
-- **Subdomains** (`trekio.com` + `studio.trekio.com`): switch auth from localStorage token to an
-  **httpOnly cookie scoped to `.trekio.com`** → seamless SSO + better security. **Recommended.**
-- **Path-based** (`trekio.com` + `trekio.com/studio`): needs a reverse-proxy/Vercel rewrite to route
+- **Subdomains** (`rutera.com` + `studio.rutera.com`): switch auth from localStorage token to an
+  **httpOnly cookie scoped to `.rutera.com`** → seamless SSO + better security. **Recommended.**
+- **Path-based** (`rutera.com` + `rutera.com/studio`): needs a reverse-proxy/Vercel rewrite to route
   the path to the second app; cookie/localStorage shared since same origin.
 - **Token hand-off** on cross-app navigation (least clean).
 Recommendation: subdomains + httpOnly cookie auth (also lets SSR read auth on the server later).

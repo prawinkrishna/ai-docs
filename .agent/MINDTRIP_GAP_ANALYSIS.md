@@ -1,4 +1,4 @@
-# Trekio vs Mindtrip — Feature Gap Analysis & Roadmap
+# Rutera vs Mindtrip — Feature Gap Analysis & Roadmap
 
 > **Purpose:** Competitive feature comparison against [Mindtrip](https://mindtrip.ai), focused on
 > the business / travel-agent (paid) side. Use this as the backlog source when planning Phase 3+.
@@ -23,9 +23,9 @@
 
 Legend: ✅ have it · ⚠️ partial · ❌ missing
 
-| Mindtrip B2B feature | What it does | Trekio status | Notes |
+| Mindtrip B2B feature | What it does | Rutera status | Notes |
 |----------------------|--------------|---------------|-------|
-| Content indexing | Ingests brand website + social + 7–11M POIs into AI knowledge | ❌ | Trekio AI is purely generative; `rag_planning_agent.py` exists but RAG is disabled (chromadb removed) |
+| Content indexing | Ingests brand website + social + 7–11M POIs into AI knowledge | ❌ | Rutera AI is purely generative; `rag_planning_agent.py` exists but RAG is disabled (chromadb removed) |
 | Magic Links | Turn social post/video/ad into itinerary; embeddable | ⚠️ | Have IG/YouTube reel extraction, but not embeddable / brand-deployable |
 | Boss the Bot™ | DMO/agency sets AI priorities, geo focus, promoted partners | ❌ | No way for agent to steer/constrain the AI |
 | Custom branding / white-label | Agency logo, colors, domain on live experience | ⚠️ | Branding exists in PDF export only, not the live planner |
@@ -43,7 +43,7 @@ Legend: ✅ have it · ⚠️ partial · ❌ missing
 
 ---
 
-## 3. What Trekio Already Does Better (defend these)
+## 3. What Rutera Already Does Better (defend these)
 
 These are genuine differentiators Mindtrip's business side does **not** have:
 
@@ -57,7 +57,7 @@ These are genuine differentiators Mindtrip's business side does **not** have:
    `agency_application` table, admin review endpoint).
 4. **Pre-trip extras** — visa, packing, budget, local tips bundle (`generate_trip_extras`).
 
-> **Strategic wedge:** Mindtrip wins on B2C polish + DMO content tooling. Trekio's edge is the
+> **Strategic wedge:** Mindtrip wins on B2C polish + DMO content tooling. Rutera's edge is the
 > **travel-agent quotation workflow** they ignore. Reach parity on basics (payments + RAG), then
 > double down on the agent-quote PDF flow.
 

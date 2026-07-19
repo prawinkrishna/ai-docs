@@ -2,7 +2,7 @@
 
 ## System Overview
 
-Trekio follows a **three-service architecture**: an Angular SPA talks to a NestJS REST API, which delegates AI work to a FastAPI microservice.
+Rutera follows a **three-service architecture**: an Angular SPA talks to a NestJS REST API, which delegates AI work to a FastAPI microservice.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐

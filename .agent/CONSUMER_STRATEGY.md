@@ -1,4 +1,4 @@
-# Trekio — Consumer Strategy (2026-06-24)
+# Rutera — Consumer Strategy (2026-06-24)
 
 ## The Core Bet
 
@@ -25,10 +25,10 @@ Why this is winnable:
 
 ## The Core Growth Loop
 
-1. User creates an AI itinerary on Trekio
-2. They get a **public shareable URL** (e.g. `trekio.com/trip/rajasthan-7days-abc123`)
+1. User creates an AI itinerary on Rutera
+2. They get a **public shareable URL** (e.g. `rutera.com/trip/rajasthan-7days-abc123`)
 3. They share it on WhatsApp, Reddit r/IndiTravel, Facebook travel groups
-4. Others click → land on Trekio → create their own trip
+4. Others click → land on Rutera → create their own trip
 5. Every shared itinerary = a piece of indexed content + a distribution event
 
 **This is the model.** Shareable outputs drive distribution. Distribution builds users. Users create

@@ -30,7 +30,7 @@ After merging: restart dev server (`ng build wander-library` first, then `npm ru
 
 ### 3. Professional email via Resend
 OTPs generate but don't send in dev (MAIL_USER/MAIL_PASSWORD empty in `.env`).
-Blocked on trekio.com DNS setup — do this once domain is configured.
+Blocked on rutera.com DNS setup — do this once domain is configured.
 
 ### 4. `useAI` not sent from create-trip wizard (minor)
 Added to entity + DTO but `create-trip.component.ts` `generateWithAI()` and `logPastTrip()` don't pass `useAI` in the payload yet. Fix: add `useAI: true` in AI mode call, `useAI: false` in manual/log mode call.
@@ -186,8 +186,8 @@ Added to entity + DTO but `create-trip.component.ts` `generateWithAI()` and `log
 - **Verify onboarding in the browser** (from 2026-07-04 session): register fresh account → OTP →
   `/onboarding` 5 screens → finish/skip → wizard prefill; also one live AI generation with a
   vegetarian profile once an `OPEN_ROUTER` key is available (check restaurant picks respect diet).
-- **Professional email (Resend)**: wire Resend so OTPs send from `noreply@trekio.com` —
-  blocked on owning trekio.com + DNS (SPF/DKIM/DMARC). Then remove the empty-MAIL-creds dev caveat.
+- **Professional email (Resend)**: wire Resend so OTPs send from `noreply@rutera.com` —
+  blocked on owning rutera.com + DNS (SPF/DKIM/DMARC). Then remove the empty-MAIL-creds dev caveat.
 - **Shareable Itinerary Images** (carried over): Instagram-style share images (post + carousel)
   via Puppeteer. Scope locked, plan pending.
 - **Future idea logged**: trending places from social (YouTube-first MVP) — see memory

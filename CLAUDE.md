@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Brand
 
-**Name:** Trekio (working name — may change)
-**Tagline:** "Create journeys worth sharing."
-**Brand config:** `Wander-waypoints/src/app/core/brand.config.ts` — single source of truth for name, tagline, URLs. Future rename = change this one file.
+**Name:** Rutera (rebranded from Trekio 2026-07-17)
+**Tagline:** "The new era of routes."
+**Brand config:** `Wander-waypoints/projects/shared/src/core/brand.config.ts` — single source of truth for name, tagline, URLs. Future rename = change this one file. Backend emails mirror it at `backend/backend-travel/src/common/brand.constants.ts`.
 
 ## Current Status: Consumer Pivot
 
-**Trekio is a consumer travel-content platform.** Anyone can browse and create itineraries without
+**Rutera is a consumer travel-content platform.** Anyone can browse and create itineraries without
 logging in; monetization is affiliate links + ads, not agency subscriptions. Phase 1 (Itinerary
 Studio, for travel agencies) and Phase 2 (social/consumer features) were both built and are
 functionally complete, but **Studio is paused** — it's not the current product focus. Consumer

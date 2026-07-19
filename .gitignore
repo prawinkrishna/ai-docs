@@ -18,3 +18,10 @@ webapp-testing/
 # Unrecognized file found at root during setup — not a doc, left alone,
 # excluded here so it's never accidentally swept into this repo.
 Wander-waypoints.zip
+.claude-flow/
+.claude/
+.agents/
+.swarm/
+ruvector.db
+skills-lock.json
+mobile-*.png
