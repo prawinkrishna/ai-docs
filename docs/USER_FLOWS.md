@@ -1,6 +1,6 @@
 # User Flows
 
-All end-to-end user journeys in Rutera, covering consumers and guests (the primary,
+All end-to-end user journeys in Wayera, covering consumers and guests (the primary,
 actively-developed audience) plus agents/agencies (Studio — built, currently paused, see
 `.agent/CONSUMER_STRATEGY.md`).
 

@@ -1,8 +1,116 @@
-# Rutera Changelog
+# Wayera Changelog
 
 Reverse-chronological log of every session's work. Claude reads this at the start of each session and appends a new entry after completing significant work.
 
 ---
+
+## [2026-08-03] — Rebrand: Rutera → Wayera
+
+Renamed the product from Rutera to Wayera (previous name evaluated and picked over "Wayvero" for tagline fit — "the new era of *routes*" — and no sound-alike collision; Rutera itself was a 2026-07-17 rebrand from Trekio). Domain not yet purchased — `wayera.app`/`.com` placeholders used, same pattern as prior rebrands.
+
+**Source of truth updated**: `NAME` constant in `Wander-waypoints/projects/shared/src/core/brand.config.ts` and `backend/backend-travel/src/common/brand.constants.ts`.
+
+**Found and fixed the same gap the Trekio→Rutera rebrand left behind**: despite both being documented as "single source of truth," ~40 frontend files hardcoded the brand name as a literal string instead of importing `BRAND`, so the previous rename never actually propagated everywhere. This time, every one of those files (all auth pages, legal/privacy/terms/contact, settings, navbar, home, for-business, welcome, dashboard, studio dashboard, plan-trip, pax-form, destination-detail, place-details, import, trip-details, trip-feed, onboarding, create-trip, user-profile, edit-profile, apply-as-agent) was refactored to import `BRAND` from `@shared/core/brand.config` and reference `BRAND.name`/`BRAND.studioName`/`BRAND.copyright` (exposed to templates via a `readonly brandName = BRAND.name` component field, or interpolated directly for inline-template components like `legal.component.ts`) — so a future rename really is a two-file edit.
+
+**Also fixed** (non-BRAND-sourced, plain renames): `index.html`/`index.studio.html` static meta tags, `og-image.svg` wordmark, `robots.txt`/`sitemap.xml` comments, the seed-data admin account (`rutera_admin`/`admin@rutera.com` → `wayera_admin`/`admin@wayera.com`), the Nominatim/Wikimedia `User-Agent` headers, AI-service temp-file prefixes, and doc/comment references across `CLAUDE.md`, `.agent/*.md`, `docs/*.md`, and the Postman collection.
+
+**Not touched**: `backend/backend-travel/.env` (permission-blocked from reading — has its own `rutera.app`-derived values a human should update manually) and `.playwright-mcp/*` snapshots (ephemeral, regenerate every session per `.gitignore`).
+
+**Verified**: `tsc --noEmit` clean on both frontend and backend after the refactor. Not yet click-tested in a browser.
+
+**Files changed**: ~60 across `Wander-waypoints/` and `backend/`, plus doc/`.agent` files. Nothing committed — all changes are in the working tree.
+
+---
+
+## [2026-08-02] — Phase 2 v1: Daily Brief + weather-adapt "Reflow my day" (proactive travel companion)
+
+Built the thin-but-real v1 of Phase 2 from the trip-companion plan (`~/.claude/plans/agile-orbiting-lamport.md` §Phase 2) — the proactive companion that shows up *during* the trip, not just at planning time.
+
+**Backend** — new `daily-brief` module:
+- `Notification` entity: added `daily_brief` to `NotificationType` + a `data` simple-json column (migration `1785300000000-AddNotificationDailyBrief`) carrying `{tripId, dayNumber, destination, weather, adaptSuggestion}` so the frontend can act on a notification without a second fetch.
+- `DailyBriefService` (`@Cron(EVERY_DAY_AT_7AM)`): for every trip actively happening today, fetches today's weather (reusing `WeatherService`) and today's stops, posts one notification — plan-at-a-glance + weather, plus *at most one* suggestion when a `weatherSensitive` stop lands on an adverse-weather day. Idempotent per trip per day (`NotificationService.hasDailyBriefToday`).
+- **Real bug caught during manual verification**: the cron computed "today" via `new Date().toISOString().split('T')[0]` — UTC-based, which is still *yesterday* for the first ~5.5 hours of every local day in IST (UTC+5:30, this dev machine's zone) and any positive-UTC-offset timezone. Since this cron is specifically meant to fire at 7am *local* time, that's not an edge case, it's the common case — every trip's `dayNumber` would've silently been computed one day short each morning. Fixed with a local-calendar-date helper (`todayLocalStr()`).
+
+**Frontend**:
+- `notification.service.ts` — `Notification.data` typed.
+- `navbar.component.*` — daily_brief notifications get a `wb_sunny` icon and, when there's an `adaptSuggestion`, a "🌦️ Reflow my day →" pill that navigates to the trip with `?chat=reflow&day=&stop=&reason=`.
+- `trip-details.page.ts` — reads those query params, opens the AI chat, and passes the canned reflow message down via a new `autoSendMessage` input.
+- `ai-trip-chat.component.ts` — `@Input() autoSendMessage`: sends it once `trip` is available, deduped so it never re-fires. **This replaced a first attempt that used `@ViewChild` + `setTimeout(0)` from the parent to trigger `sendMessage()` — that raced the async trip-load/change-detection and silently no-op'd in live testing** (chat opened, but nothing was ever sent). Moving the auto-send into the child's own `ngOnChanges` sidesteps the timing question entirely instead of trying to win the race.
+
+**Verification**: real Goa demo trip's weather today is "partly cloudy" (not adverse), so mocked an adverse forecast to exercise the suggestion branch — disclosed here for transparency, not hidden. Verified end-to-end via Playwright: notification renders with the reflow pill → click navigates + auto-opens chat → canned message auto-sends through the real `modify-trip` flow (fails only on the AI call itself, for the pre-existing reason: no `OPEN_ROUTER` key locally). Idempotency confirmed (re-running the cron logic doesn't duplicate the notification). All temporary test scaffolding (a debug route, mocked trip dates/weatherSensitive flag on the demo trip, a throwaway trigger script) has been removed/reverted — demo trip data is back to its original state, verified via psql.
+
+**Not yet done**: an actual live weather-adapt test with real forecast data (needs either real rain in a real destination on generation day, or a longer-lived synthetic fixture); booking/ticket reminders and proximity nudges (the plan's "next slices after v1").
+
+## [2026-08-02] — Narrated day-by-day reveal (Phase 1, Task #4 — closes out Phase 1 of the trip-companion redesign)
+
+Implemented the last unfinished item from the 2026-07-28 trip-companion plan (`~/.claude/plans/agile-orbiting-lamport.md` §1b): when AI generation finishes, don't dump the itinerary straight into the flat list — reveal it day-by-day first.
+
+**`trip-details.page.ts`/`.html`/`.scss`** — new full-screen reveal overlay, shown once per fresh generation:
+- One stop at a time: photo (reuses existing `getPlaceImage()`/gradient fallback), place name, time chip, and a one-line "why" (reuses `place.notes`, which the generation flow already populates from `activity.description`/`activity_title` — no new AI call, no schema change).
+- A per-day map (`lib-gps`, same binding pattern as the existing trip-route map card) that flies to each stop's lat/lng as you advance, via the component's public `flyToLocation()`.
+- Controls: Back/Next, a progress bar across all stops, day-dot indicators, keyboard nav (←/→ advance, Esc skips), and a "Skip to full itinerary" escape hatch.
+- State lives entirely on `TripDetailsPage` (`showReveal`, `revealDayIdx`, `revealStopIdx` + getters `currentRevealDay`/`currentRevealPlace`/`revealProgressPct`/etc.) — reuses the page's existing `groupedDays` getter, no new data model.
+
+**`create-trip.component.ts`** — after `saveItineraryPlaces()` succeeds, navigation to `/trip-details/:id` now passes `?reveal=1`, which `TripDetailsPage.ngOnInit`/`loadTripDetails` reads once to trigger the overlay (only when the trip actually has places). Manual/logged trips and generation failures are unaffected — they still navigate without the query param.
+
+`tsc --noEmit -p tsconfig.app.json` clean. **Browser-verified** (Playwright, once the user freed port 3000 and started `backend-travel` for real): tested against the real seeded Goa trip (22 stops/5 days) by hitting `/trip-details/:id?reveal=1` directly — the same trigger `create-trip` uses — since the AI service (port 8000) has no `OPEN_ROUTER` key configured locally and a live generate would never reach the reveal. Confirmed: photo/name/why render per stop, Back correctly disabled on stop 1, map flies to each stop's coords (visible via the "Selected Location" popup) and re-centers on the new day's cluster at day boundaries, progress dots track the active day, clicking through all 22 stops naturally fires `finishReveal()` at the end (button disappears, `?reveal=1` drops from the URL, lands cleanly on the normal page), and "Skip to full itinerary" does the same from mid-reveal. Zero console errors across the whole run. **Not tested**: an actual live AI-generation → reveal handoff (blocked on the missing `OPEN_ROUTER` key, unrelated to this feature).
+
+This closes Phase 1 of the trip-companion plan. Phase 2 (the proactive weather-adapt companion — Daily Brief + `modify-trip` reflow) is next, and is now fully unblocked (the `weatherSensitive` tagging it depends on already landed in the 2026-07-28 session). All of Phase 1's changes — this session's plus the 2026-07-28 work — remain uncommitted, layered on top of pre-existing WIP in all three repos (see 2026-07-28 entry).
+
+## [2026-07-28] — Holicay competitive analysis, auth error-alert redesign, trip-creation "travel companion" redesign (Phase 1 started)
+
+**Competitive research (Holicay, holicay.com).** Analysed a competing trip-planner end-to-end: monetization (freemium + Pro subscription; hotels use a merchant-of-record reseller checkout backed by a wholesaler API — deferred for Wayera, affiliate-only stays correct for now; RateHawk flagged as the realistic path if ever pursued), and map stack (Mapbox GL + Google Places). Produced a 10-item competitive gap list saved to auto-memory (`project_holicay_competitive_gaps.md`) — map-first place picker, clone-a-place, export-to-Google-Maps, creator marketplace, group expense splitting, etc. **Analysis only, unprioritized.**
+
+**Auth error alert redesign** (`Wander-waypoints/src/app/pages/auth/auth.page.scss`). The login "Invalid credentials" / server-error alert had a big dead-space gap (message `span { flex: 1 }` pushed the ✕ to the far edge) and an off-centre close button. Removed the `flex:1`, added explicit flex-centering to `.alert-close`, then redesigned the whole `.alert` from a heavy red-tinted box to a clean surface with a 3px colored left-accent bar (error `#F56565` / success `#48BB78`), neutral text — only icon + bar carry the state color. Verified live in-browser via Playwright.
+
+**Trip-creation redesign — plan + Phase 1 (mostly) done.** Approved plan at `~/.claude/plans/agile-orbiting-lamport.md`: reframe from "itinerary generator" → **"travel companion that knows your trip"**, north star = a proactive in-trip companion (weather-triggered "swap this stop" adapt), collapsing today's 4 competing create modes into one natural-language entry. Landed this session (all typecheck-clean, app builds + serves, verified in-browser):
+- **`weatherSensitive` stop tagging** (enables the headline companion feature). ai-service now tags every generated stop `weather_sensitive` in both planning-agent prompt paths (skeleton-decoration + full) + `schemas.py`; persisted end-to-end: `TripPlace` entity + `CreateTripPlaceDto` + `trip-place.service` + migration `1785200000000-AddTripPlaceWeatherSensitive`; frontend `saveItineraryPlaces` maps `weather_sensitive → weatherSensitive`.
+- **Natural-language comprehension.** Free-text "Anything else? (tell the AI in your own words)" box flows as `special_requests` through the already-wired chain (ai.service → gateway → `AgentPipelineRequest` → planning-agent, rendered verbatim in both prompt paths). No regex parser, no extra AI call — the single generation call reads it.
+- **One-line entry redesign.** `create-trip.component` (.ts/.html/.scss) fully rewritten: the 4 mode cards + paged `WIZARD_STEPS` wizard are gone, replaced by a single "Where to?" screen — From→Destination, date range, a computed timing banner (`tripTiming` getter infers `future`/`ongoing`/`past` purely from the dates → drives log-vs-plan with no mode toggle), the free-text box, AI + public toggles (AI hidden for past trips), and a secondary "import from a link" affordance. No budget/pace/party/title/cover asked upfront (auto-named; profile + `special_requests` fill the rest). Edit-mode preserved. Deleted `create-trip/config|models|animations` (wizard config/model/slide-animation). `plan-trip` route + `PlanTripComponent`/`PlanMarkdownPipe` declarations removed from `app-routing.module.ts` + `app.module.ts` (regex parser deliberately NOT ported). **NOTE:** the physical `src/app/pages/plan-trip/` dir was left on disk (it had pre-existing uncommitted WIP) — it's now unreachable dead code; delete it once that WIP is reconciled. `extract-trip-intent` gateway/ai-service endpoint left in place as a one-release rollback net.
+
+**Still to do:** narrated day-by-day reveal (trip-details presentation polish), and Phase 2 the proactive companion (Daily Brief + weather-adapt job reusing weather integration + notification feed + `modify-trip`).
+
+**Note:** all three sub-repos (`Wander-waypoints`, `backend/backend-travel`, `backend/ai-service`) had substantial pre-existing uncommitted WIP this session (ai-service pipeline consolidation, ai-gateway V2/V3 removal, `/for-business` page); this session's changes were layered on top of the working tree, not committed.
+
+---
+
+## [2026-07-20] — "For Business" agency/CRM inquiry landing page + local .env recreated
+
+**New `/for-business` page** — public lead-capture landing page for travel agencies interested in
+Wayera Studio (CRM/itinerary tooling), distinct from `/contact` (generic support) and
+`/apply-as-agent` (auth-required marketplace-seller application). Reused the existing `contact`
+module instead of building a parallel one: added a `category` column (`general` | `business`,
+default `general`) to `ContactMessage` (`entities/contact-message.entity.ts`), optional
+`category` to `CreateContactMessageDto`, migration `1784650000000-AddContactMessageCategory`,
+and `ContactController.findAll`/`ContactService.findAll` now accept an optional `?category=`
+filter alongside the existing `?status=` one. No new endpoint — same `POST /api/contact`,
+same 5/hr/IP throttle; the new page just sends `category: 'business'`.
+
+New frontend module `pages/for-business/` (lazy-loaded, mirrors `apply-as-agent`'s module
+structure but the public/unauthenticated form pattern from `legal.component.ts`'s `/contact`
+form — plain `ngModel` object + `HttpClient.post`, no auth, no reactive forms). Hero + 4-card
+feature grid (Itinerary Studio, Team & roles, Booking & lead tracking, Marketplace listing) +
+inquiry form (name/email/message, same 429-aware error handling as `/contact`). Route added in
+`app-routing.module.ts`; linked from the `/home` footer next to Privacy/Terms/Contact (nav bar
+intentionally left alone, per user).
+
+Verified end-to-end: backend — isolated `PORT=3099` build confirmed `POST /api/contact` with
+`category: 'business'` returns `201` and category persists; frontend — `ng build` clean (no new
+errors), Playwright click-through on `/for-business` (fill form → submit → success state),
+screenshot-checked hero/feature-grid/form rendering. **Gotcha hit during verification**: the
+already-running dev backend (`dist/main`, started before this session) accepted the new
+`category` field in the POST body without error but is running pre-change code, so it almost
+certainly persisted that one test submission with `category` silently defaulted back to
+`'general'` rather than `'business'` — **restart the backend** for the category distinction to
+actually take effect going forward.
+
+**Local `.env` recreated.** `backend/backend-travel/.env` had been `git rm`'d (not just untracked)
+in the 2026-06-28 "stop tracking .env" commit, which deleted it from the working tree too — not
+an accidental local deletion. Regenerated with a fresh `JWT_SECRET`; `DB_USERNAME`/`DB_PASSWORD`
+are a best-effort guess from prior session config and should be double-checked. Per that commit's
+own note, the *old* secrets that were committed from Jan 2025–Jun 2026 are still in git history
+and were never confirmed rotated — worth doing for `JWT_SECRET` if it was ever reused anywhere
+real.
 
 ## [2026-07-19] — Mobile responsiveness pass + real legal pages + working contact form
 
@@ -30,7 +138,7 @@ sections incl. a prominent AI-content disclaimer (verify visa/health/safety with
 sources), affiliate disclosure, platform-not-agency positioning, liability cap, and governing law
 India / courts of Chennai (**assumption — confirm venue**). Every product claim verified in code
 first (Settings > Privacy toggles and Delete Account exist). ⚠️ Draft is product-accurate but
-needs real counsel review before scale; @rutera.app emails still bounce until DNS exists.
+needs real counsel review before scale; @wayera.app emails still bounce until DNS exists.
 
 **Contact page is now functional, not static.** New backend `contact` module
 (`backend-travel/src/contact/`): `contact_message` table (via real TypeORM migration
@@ -695,7 +803,7 @@ The most important findings came from testing guest/anonymous access on Trip Det
   a real trip as its owner, got `201 Created`.
 - **Stale page titles**, same root-cause pattern as prior sessions (missing `SeoService.setMetaTags()`
   call): 404 page, `/login/verify-email`, and both own- and other-user profile pages (`/profile` and
-  `/profile/:id` always showed generic "Profile | Rutera" instead of the viewed user's name). All
+  `/profile/:id` always showed generic "Profile | Wayera" instead of the viewed user's name). All
   four fixed; profile page now updates its title once the user record actually loads.
 
 **Investigated, no fix needed:**
@@ -793,7 +901,7 @@ dialog).
   the correct follower count).
 - **Stale page titles on forgot-password and reset-password**, same root-cause pattern as sessions
   3/4 (missing `SeoService.setMetaTags()`). Added `ngOnInit()` calls to both components. Verified via
-  reload: browser tab now shows "Forgot password | Rutera" / correct titles instead of the static
+  reload: browser tab now shows "Forgot password | Wayera" / correct titles instead of the static
   fallback.
 
 **Investigated, no fix needed:**
@@ -1047,7 +1155,7 @@ were not exercised — everything else was.
   variants (`add-place-dialog.component.scss`).
 - **Stale page `<title>` on several routes** — `/create-trip`, `/onboarding`, and `/profile` never
   called `SeoService.setMetaTags()`, so the browser tab kept showing whatever the previous page
-  (usually "Sign in | Rutera") had set. Added `setMetaTags()` calls to all three
+  (usually "Sign in | Wayera") had set. Added `setMetaTags()` calls to all three
   (`create-trip.component.ts`, `onboarding.component.ts`, `user-profile.component.ts`).
 - **Notification bell badge not exposed to screen readers** — `matBadge` count sat inside an
   `aria-hidden` `mat-icon` with a static "Notifications" `aria-label` on the button, so the unread
@@ -1118,7 +1226,7 @@ Full rebuild of `pages/profile/` matching the Claude Design handoff. The old com
 - `profile.component.scss` — full rewrite: Bricolage Grotesque (display) + Hanken Grotesk (body), design vars ($accent #48BB78, $page-bg #F6F5F2, $card-bg #fff, $accent-tint, $accent-border), all section styles
 - `profile.module.ts` — removed unused `CreateTripDialogComponent`, `MatDialogModule`, and other unused Material imports
 
-**Design source:** `/Users/prawin/Downloads/design_handoff_rutera 2/Rutera Profile.dc.html`
+**Design source:** `/Users/prawin/Downloads/design_handoff_wayera 2/Wayera Profile.dc.html`
 
 ---
 
@@ -1519,7 +1627,7 @@ configured, the proxy threw and the dropdown showed nothing — looked like ther
 - Returns the **exact same `{ places: [{ id, displayName:{text}, formattedAddress, location:{latitude,longitude} }] }`** shape Google returned, so **no frontend changes** were needed — all 4 consumers (`map.service`, `place-search.service`, navbar, place-search-dialog) work unchanged.
 - Location bias: uses center of the visible map `bounds` when sent, else India centroid (lat 22, lon 79) so local results rank first.
 - Photon coords are `[lon, lat]` (swapped vs lat/lng) — handled in the mapping.
-- Polite `User-Agent: Rutera/1.0` header (OSM etiquette), 5s timeout, never throws (returns `{ places: [] }` on error → empty dropdown, not a 500).
+- Polite `User-Agent: Wayera/1.0` header (OSM etiquette), 5s timeout, never throws (returns `{ places: [] }` on error → empty dropdown, not a 500).
 - `GOOGLE_MAPS_API_KEY` no longer required for place search. `geocodePlaceName()` (AI-trip coord verification) keeps working since the response shape is preserved — now also free.
 
 **Verified live:** "Baga Beach" → Baga Beach, Calangute, Goa (15.557, 73.751); bounds-biased "market" → Goa results first; empty query → `{ places: [] }` no error.
@@ -1554,7 +1662,7 @@ configured, the proxy threw and the dropdown showed nothing — looked like ther
 
 **Follow-up fixes (same day):**
 - **Switched Commons API** from MediaWiki `generator=search` to the cleaner Wikimedia Core REST (`api.wikimedia.org/core/v1/commons/search/page`) — returns thumbnails directly.
-- **Root cause of "no images":** Wikimedia silently returns an empty body to the default `axios` User-Agent. Fixed by sending `User-Agent: Rutera/1.0` on all Wikimedia calls.
+- **Root cause of "no images":** Wikimedia silently returns an empty body to the default `axios` User-Agent. Fixed by sending `User-Agent: Wayera/1.0` on all Wikimedia calls.
 - **Root cause of "wrong images" (Basilica showing Taj Mahal):** AI trip generation stores a generic Unsplash stock photo in `place.imageUrl` (several were literally the Taj Mahal). The frontend prioritized that stored image over the real fetch. Fixed in `trip-details.page.ts`:
   - `getPlaceImage()` now prefers the place-specific Wikipedia/Commons photo for landmarks (Beach/Fort/Church/Market/Viewpoint/etc.), and only keeps the stored stock photo for food/lodging categories (Restaurant/Hotel/Cafe/Bar) where a name search returns junk.
   - `loadAllPlaceImages()` skips fetching for those generic categories.
@@ -2357,7 +2465,7 @@ now / personalization later; **no embeddings** in phase 1; everything off Gemini
 - `backend/backend-travel/src/agency-application/agency-application.controller.ts` — 5 endpoints under `POST/GET/PATCH /api/agency-application`
 - `backend/backend-travel/src/agency-application/agency-application.module.ts`
 - `backend/backend-travel/src/app.module.ts` — `AgencyApplication` entity + `AgencyApplicationModule` registered
-- `backend/backend-travel/src/seed/seed.service.ts` — added admin user (`admin@rutera.com` / `password123`, role: ADMIN); added `DELETE FROM agency_application` to `clearDatabase()`
+- `backend/backend-travel/src/seed/seed.service.ts` — added admin user (`admin@wayera.com` / `password123`, role: ADMIN); added `DELETE FROM agency_application` to `clearDatabase()`
 
 **Travel Agent Request Access — Frontend:**
 - `Wander-waypoints/src/app/core/service/agency-application.service.ts` — Angular HTTP client service
@@ -2376,7 +2484,7 @@ now / personalization later; **no embeddings** in phase 1; everything off Gemini
 # 1. Get admin JWT
 curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"admin@rutera.com","password":"password123"}'
+  -d '{"email":"admin@wayera.com","password":"password123"}'
 
 # 2. List pending applications
 curl http://localhost:3000/api/agency-application?status=pending \

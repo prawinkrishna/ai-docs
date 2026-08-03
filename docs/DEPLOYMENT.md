@@ -1,4 +1,4 @@
-# Rutera Deployment Guide
+# Wayera Deployment Guide
 
 ## Architecture
 
@@ -130,7 +130,7 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 | `MAIL_PORT` | SMTP port (e.g., `587`) | For emails |
 | `MAIL_USER` | SMTP username | For emails |
 | `MAIL_PASSWORD` | SMTP password/app password | For emails |
-| `MAIL_FROM` | From address (e.g., `Rutera <noreply@rutera.app>`) | For emails |
+| `MAIL_FROM` | From address (e.g., `Wayera <noreply@wayera.app>`) | For emails |
 | `YOUTUBE_API_KEY` | YouTube Data API key | Optional |
 
 ### AI Service — Render

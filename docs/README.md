@@ -1,6 +1,6 @@
-# Rutera - Project Documentation
+# Wayera - Project Documentation
 
-Rutera is a **consumer travel-content platform** — anyone can browse and create itineraries without
+Wayera is a **consumer travel-content platform** — anyone can browse and create itineraries without
 logging in, discover destinations with AI, and connect socially. Monetization is affiliate links and
 ads, not agency subscriptions.
 

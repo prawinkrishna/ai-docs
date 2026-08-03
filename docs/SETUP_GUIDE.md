@@ -1,6 +1,6 @@
 # Setup Guide
 
-Step-by-step instructions to run Rutera locally.
+Step-by-step instructions to run Wayera locally.
 
 ---
 
@@ -189,7 +189,7 @@ npm install
 npm run start
 ```
 
-Verify: `http://localhost:4200` shows the Rutera welcome page.
+Verify: `http://localhost:4200` shows the Wayera welcome page.
 
 ---
 

@@ -3,14 +3,79 @@
 **Purpose:** single source of truth for "what we've done recently / what to do next."
 Read this + `CHANGELOG.md` (detailed, dated entries) at the start of each session.
 The active implementation plan lives at:
-`/Users/prawin/.claude/plans/we-need-to-discuss-virtual-charm.md` (Travel-Agent CRM backlog +
-Travel Tools + SSR).
+`/Users/prawin/.claude/plans/agile-orbiting-lamport.md` (Trip-creation → "travel companion" redesign).
 
-Last updated: **2026-07-09**
+Last updated: **2026-08-02**
 
 ---
 
-## ⏭️ NEXT SESSION — start here
+## ⏭️ NEXT SESSION — start here (2026-08-02: Phase 1 + Phase 2 v1 both done, next slices remain)
+
+**Phase 1 (narrated reveal) — done + browser-verified.** See `CHANGELOG.md` [2026-08-02] "Narrated
+day-by-day reveal" for detail (tested via `/trip-details/:id?reveal=1`, all 22 stops, day
+transitions, map fly-to, skip/finish, zero console errors).
+
+**Phase 2 v1 (Daily Brief + weather-adapt "Reflow my day") — done + browser-verified.** See
+`CHANGELOG.md` [2026-08-02] "Phase 2 v1" for full detail. New `daily-brief` module (cron job),
+`notification.data` field, navbar "Reflow my day" action, `ai-trip-chat`'s new `autoSendMessage`
+input. **Caught and fixed a real timezone bug** (UTC-vs-local "today" in the cron — silently wrong
+for the first ~5.5 hours of every IST morning) and **a real ViewChild/setTimeout race** (auto-send
+silently no-op'd; fixed by moving the auto-send into the child component's own `ngOnChanges`).
+Verified end-to-end with Playwright, using a mocked adverse forecast (real Goa weather today was
+partly-cloudy) — disclosed in the changelog. All test scaffolding removed, demo trip data restored.
+
+**Not yet tested:** a live weather-adapt with a *real* adverse forecast (only mocked so far); the
+actual AI response to a reflow request always fails locally — same pre-existing `OPEN_ROUTER`-key
+gap as generation, not a bug in this feature.
+
+**Start here:** the plan's "next slices after v1" — booking/ticket reminders ahead of time-sensitive
+stops, and proximity nudges. Same pattern as Daily Brief (event-triggered, reuses existing data).
+
+---
+
+## 🗄️ 2026-07-28: Trip-companion redesign (Phase 1 foundation)
+
+**Big picture:** we're mid-way through the approved plan at
+`~/.claude/plans/agile-orbiting-lamport.md` — reframing trip creation from an "itinerary
+generator" into a **"travel companion that knows your trip."** North star = a **proactive in-trip
+companion** (weather-triggered "it's raining, swap this outdoor stop" adapt). See `CHANGELOG.md`
+[2026-07-28] for full detail, and memory `feature_trip_companion_redesign.md`.
+
+### ✅ Done this session (Phase 1 — in the working tree, NOT committed)
+- Auth error-alert redesign (`auth.page.scss`) — left-accent-bar style, verified in browser.
+- **`weatherSensitive` stop tagging** end-to-end (ai-service both prompt paths + `schemas.py`;
+  `TripPlace` entity/DTO/service; migration `1785200000000`; frontend `saveItineraryPlaces` map).
+- **Natural-language comprehension**: free-text box → `special_requests` → single generation call
+  (no regex, no extra AI call). Chain was already wired; completed the UI link.
+- **One-line entry redesign**: `create-trip.component.*` fully rewritten — "Where to?" screen,
+  `tripTiming` getter infers past/ongoing/future from dates (no mode toggle), toggles, import link.
+  Deleted `create-trip/config|models|animations`. Removed `plan-trip` route + `PlanTripComponent`/
+  `PlanMarkdownPipe` from `app-routing.module.ts` + `app.module.ts`. **tsc-clean, browser-verified.**
+
+### ⏭️ Resume here — remaining plan work
+1. ✅ **Task #4 — narrated day-by-day reveal** — done and browser-verified 2026-08-02, see that
+   entry above. Phase 1 is complete.
+2. **Phase 2 — the proactive companion** (the north star, now unblocked): Daily Brief + weather
+   adapt. Reuse the existing weather integration (destination guides), the notification feed, and
+   the `modify-trip` endpoint (scoped to one day + weather context for "Reflow my day").
+
+### ⚠️ Must-know caveats for next session
+- **Nothing is committed.** All work sits in the working tree across the **3 nested repos**
+  (`Wander-waypoints`, `backend/backend-travel`, `backend/ai-service`), each on `develop`, each
+  with *other* pre-existing uncommitted WIP (ai-service pipeline consolidation, ai-gateway V2/V3
+  removal, `/for-business` page). Reconcile carefully.
+- **`src/app/pages/plan-trip/` still on disk** — it's now unreachable dead code (route + module
+  declarations already removed) but was left because it had pre-existing WIP. Delete it once that
+  WIP is reconciled. `extract-trip-intent` endpoint left as a one-release rollback net.
+- **Dev/verify tips:** `/create-trip` is auth-guarded → use the login page's **"Consumer (Mike)"**
+  quick-login button. `timeout` binary is absent on this Mac; `npx tsc` fails (127) — typecheck via
+  `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.app.json` from `Wander-waypoints/`.
+- **Handy discovery:** `special_requests` is already plumbed end-to-end (ai.service → gateway →
+  `AgentPipelineRequest` → planning-agent, both prompt paths) — don't rebuild it.
+
+---
+
+## 🗄️ Older next-steps (from 2026-07-09 — historical, lower priority)
 
 ### 1. Shareable Itinerary Images (priority carry-over)
 Build Instagram-style share images for trips (post + carousel) via Puppeteer.
@@ -30,7 +95,7 @@ After merging: restart dev server (`ng build wander-library` first, then `npm ru
 
 ### 3. Professional email via Resend
 OTPs generate but don't send in dev (MAIL_USER/MAIL_PASSWORD empty in `.env`).
-Blocked on rutera.com DNS setup — do this once domain is configured.
+Blocked on wayera.com DNS setup — do this once domain is configured.
 
 ### 4. `useAI` not sent from create-trip wizard (minor)
 Added to entity + DTO but `create-trip.component.ts` `generateWithAI()` and `logPastTrip()` don't pass `useAI` in the payload yet. Fix: add `useAI: true` in AI mode call, `useAI: false` in manual/log mode call.
@@ -186,8 +251,8 @@ Added to entity + DTO but `create-trip.component.ts` `generateWithAI()` and `log
 - **Verify onboarding in the browser** (from 2026-07-04 session): register fresh account → OTP →
   `/onboarding` 5 screens → finish/skip → wizard prefill; also one live AI generation with a
   vegetarian profile once an `OPEN_ROUTER` key is available (check restaurant picks respect diet).
-- **Professional email (Resend)**: wire Resend so OTPs send from `noreply@rutera.com` —
-  blocked on owning rutera.com + DNS (SPF/DKIM/DMARC). Then remove the empty-MAIL-creds dev caveat.
+- **Professional email (Resend)**: wire Resend so OTPs send from `noreply@wayera.com` —
+  blocked on owning wayera.com + DNS (SPF/DKIM/DMARC). Then remove the empty-MAIL-creds dev caveat.
 - **Shareable Itinerary Images** (carried over): Instagram-style share images (post + carousel)
   via Puppeteer. Scope locked, plan pending.
 - **Future idea logged**: trending places from social (YouTube-first MVP) — see memory

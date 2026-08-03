@@ -1,6 +1,6 @@
 # Run & Build Guide
 
-Practical cheat-sheet for running and building Rutera locally. Covers the **two frontend apps**
+Practical cheat-sheet for running and building Wayera locally. Covers the **two frontend apps**
 (consumer + studio, split 2026-06-22), the NestJS backend, and the FastAPI AI service.
 
 > First-time setup details (env vars, DB) live in `docs/SETUP_GUIDE.md`. This doc is the
