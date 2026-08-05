@@ -84,11 +84,11 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 ### Seed Database
+`SEED_SECRET` is now always required (every `/api/seed*` route fails closed unconditionally — a
+prior fail-open pattern on `/seed`, `/seed/amsterdam`, `/seed/goa`, `/seed/youtube` meant the whole
+DB could be wiped with an unauthenticated request if the var was ever left unset anywhere, including
+in prod). Set it once in `.env` (any value for local dev):
 ```bash
-# Without SEED_SECRET in .env:
-curl -X POST http://localhost:3000/api/seed
-
-# With SEED_SECRET set in .env:
 curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 ```
 
@@ -103,7 +103,7 @@ curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 | `DB_PASSWORD` | **Yes** | PostgreSQL password |
 | `REDIS_PASSWORD` | No | Leave blank for local dev |
 | `ALLOWED_ORIGIN` | Prod required | Frontend URL (`http://localhost:4200` locally) |
-| `SEED_SECRET` | No | Protects seed endpoint when set |
+| `SEED_SECRET` | **Yes** | Every `/api/seed*` route fails closed without it — no anonymous DB wipes |
 | `TYPEORM_SYNC` | No | `true` in dev only |
 
 ---
