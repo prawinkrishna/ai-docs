@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Brand
 
-**Name:** Rutera (rebranded from Trekio 2026-07-17)
+**Name:** Wayera (rebranded from Rutera 2026-08-03, which was itself rebranded from Trekio 2026-07-17)
 **Tagline:** "The new era of routes."
 **Brand config:** `Wander-waypoints/projects/shared/src/core/brand.config.ts` — single source of truth for name, tagline, URLs. Future rename = change this one file. Backend emails mirror it at `backend/backend-travel/src/common/brand.constants.ts`.
 
 ## Current Status: Consumer Pivot
 
-**Rutera is a consumer travel-content platform.** Anyone can browse and create itineraries without
+**Wayera is a consumer travel-content platform.** Anyone can browse and create itineraries without
 logging in; monetization is affiliate links + ads, not agency subscriptions. Phase 1 (Itinerary
 Studio, for travel agencies) and Phase 2 (social/consumer features) were both built and are
 functionally complete, but **Studio is paused** — it's not the current product focus. Consumer
@@ -84,11 +84,11 @@ uvicorn app.main:app --reload --port 8000
 ```
 
 ### Seed Database
+`SEED_SECRET` is now always required (every `/api/seed*` route fails closed unconditionally — a
+prior fail-open pattern on `/seed`, `/seed/amsterdam`, `/seed/goa`, `/seed/youtube` meant the whole
+DB could be wiped with an unauthenticated request if the var was ever left unset anywhere, including
+in prod). Set it once in `.env` (any value for local dev):
 ```bash
-# Without SEED_SECRET in .env:
-curl -X POST http://localhost:3000/api/seed
-
-# With SEED_SECRET set in .env:
 curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 ```
 
@@ -103,7 +103,7 @@ curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 | `DB_PASSWORD` | **Yes** | PostgreSQL password |
 | `REDIS_PASSWORD` | No | Leave blank for local dev |
 | `ALLOWED_ORIGIN` | Prod required | Frontend URL (`http://localhost:4200` locally) |
-| `SEED_SECRET` | No | Protects seed endpoint when set |
+| `SEED_SECRET` | **Yes** | Every `/api/seed*` route fails closed without it — no anonymous DB wipes |
 | `TYPEORM_SYNC` | No | `true` in dev only |
 
 ---

@@ -1,6 +1,6 @@
 # Run & Build Guide
 
-Practical cheat-sheet for running and building Rutera locally. Covers the **two frontend apps**
+Practical cheat-sheet for running and building Wayera locally. Covers the **two frontend apps**
 (consumer + studio, split 2026-06-22), the NestJS backend, and the FastAPI AI service.
 
 > First-time setup details (env vars, DB) live in `docs/SETUP_GUIDE.md`. This doc is the
@@ -142,9 +142,10 @@ npm run test
 ```
 
 Required env vars (crashes on startup if missing): `JWT_SECRET`, `DB_USERNAME`, `DB_PASSWORD`,
-`DB_HOST`, `DB_PORT`, `DB_NAME`. Optional: `REDIS_PASSWORD`, `ALLOWED_ORIGIN` (prod), `SEED_SECRET`,
-`GROQ_API_KEY`, `OPEN_ROUTER`, `FRONTEND_URL` + `MAIL_*`. Generate a secret with
-`openssl rand -base64 32`.
+`DB_HOST`, `DB_PORT`, `DB_NAME`. `SEED_SECRET` doesn't crash startup but is functionally required —
+every `/api/seed*` route fails closed (403) without it, no anonymous DB wipes. Optional:
+`REDIS_PASSWORD`, `ALLOWED_ORIGIN` (prod), `GROQ_API_KEY`, `OPEN_ROUTER`, `FRONTEND_URL` + `MAIL_*`.
+Generate a secret with `openssl rand -base64 32`.
 
 Seed the database:
 ```bash

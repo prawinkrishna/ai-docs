@@ -1,4 +1,4 @@
-# Rutera Deployment Guide
+# Wayera Deployment Guide
 
 ## Architecture
 
@@ -121,16 +121,17 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 | `ALLOWED_ORIGIN` | Frontend URL (for CORS) | Yes |
 | `FRONTEND_URL` | Frontend URL (for email links) | Yes |
 | `AI_SERVICE_URL` | AI service Render URL | Yes |
+| `AI_SERVICE_INTERNAL_KEY` | Shared secret sent as `X-Internal-Key` on every ai-service call — must exactly match `INTERNAL_API_KEY` on the ai-service side (`trekio-ai`). Neither service boots without it. | **Yes** |
 | `TYPEORM_SYNC` | `false` in production (use `true` only for initial schema creation) | Yes |
 | `NODE_ENV` | `production` | Yes |
-| `SEED_SECRET` | Protects seed endpoint | Recommended |
+| `SEED_SECRET` | Every `/api/seed*` route fails closed (403) without this — no anonymous DB wipes | **Yes** |
 | `APIFY_TOKEN` | Apify API token (for Instagram scraping) | Optional |
 | `GOOGLE_MAPS_API_KEY` | Google Maps API key | Optional |
 | `MAIL_HOST` | SMTP host (e.g., `smtp.gmail.com`) | For emails |
 | `MAIL_PORT` | SMTP port (e.g., `587`) | For emails |
 | `MAIL_USER` | SMTP username | For emails |
 | `MAIL_PASSWORD` | SMTP password/app password | For emails |
-| `MAIL_FROM` | From address (e.g., `Rutera <noreply@rutera.app>`) | For emails |
+| `MAIL_FROM` | From address (e.g., `Wayera <noreply@wayera.app>`) | For emails |
 | `YOUTUBE_API_KEY` | YouTube Data API key | Optional |
 
 ### AI Service — Render
@@ -150,15 +151,24 @@ CSR loses SSR/SEO for destination & trip pages but ships reliably.
 > ⚠️ The service migrated **off Gemini onto OpenRouter**. `OPEN_ROUTER` is now the
 > required LLM key — the service raises `RuntimeError` on the first generation if it's
 > missing. A leftover `GEMINI_API_KEY` is ignored (not needed anymore).
+>
+> ⚠️ `OPENROUTER_MODEL` has **no code default** (removed deliberately — model choice is a
+> cost/quality tradeoff, not something to silently default to). `app/core/config.py` fails
+> fast at startup (`pydantic_core.ValidationError`) if it isn't set — same pattern as
+> `JWT_SECRET` on the Nest side. Every deploy target (Render, and any local `.env`) must set
+> it explicitly.
 
 | Variable | Description | Required |
 |----------|-------------|----------|
 | `OPEN_ROUTER` | OpenRouter API key (LLM generation + streaming) | **Yes** |
+| `OPENROUTER_MODEL` | Model slug to use, e.g. `openai/gpt-oss-120b:free` — no code default, startup fails without it | **Yes** |
+| `INTERNAL_API_KEY` | Shared secret required as `X-Internal-Key` on every `/api/v1/*` route (except `/health`) — without it, this service is reachable by anyone on the internet, not just the NestJS gateway. Must exactly match `AI_SERVICE_INTERNAL_KEY` on `trekio-api`. | **Yes** |
 | `ALLOWED_ORIGIN` | Backend API URL (for CORS) | Yes |
 | `DEBUG` | `false` in production | Yes |
 | `GROQ_API_KEY` | Groq Whisper key — required only for audio transcription | If audio used |
-| `OPENROUTER_MODEL` | Override default model (`openai/gpt-oss-120b:free`) | Optional |
+| `OPENROUTER_FALLBACK_MODEL` | Second model tried once if `OPENROUTER_MODEL` 404s/429s | Optional |
 | `OPENROUTER_WEB_SEARCH` | `true`/`false` — web-search grounding for trending agent | Optional |
+| `SCORING_V2` | `true`/`false` — bayesian/interest-fit/MMR place scoring vs. flat popularity | Optional |
 | `GOOGLE_PLACES_API_KEY` | Google Places data (place lookup/coords) | Optional |
 | `PERPLEXITY_API_KEY` | Perplexity (if used) | Optional |
 | `OPENWEATHER_API_KEY` | Weather data | Optional |

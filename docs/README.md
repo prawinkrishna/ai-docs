@@ -1,6 +1,6 @@
-# Rutera - Project Documentation
+# Wayera - Project Documentation
 
-Rutera is a **consumer travel-content platform** — anyone can browse and create itineraries without
+Wayera is a **consumer travel-content platform** — anyone can browse and create itineraries without
 logging in, discover destinations with AI, and connect socially. Monetization is affiliate links and
 ads, not agency subscriptions.
 
@@ -49,9 +49,8 @@ cd ../../Wander-waypoints
 npm install
 npm run start
 
-# 6. Seed sample data
-curl -X POST http://localhost:3000/api/seed
-# If SEED_SECRET is set: add -H "x-seed-secret: your-secret"
+# 6. Seed sample data (SEED_SECRET is required — set any value in .env for local dev)
+curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 ```
 
 Open http://localhost:4200 in your browser.
@@ -138,6 +137,6 @@ wander/
 - Helmet sets security headers (X-Frame-Options, X-Content-Type-Options, etc.)
 - Rate limiting: 60 req/min globally; auth endpoints stricter (10/15min for login, 5/hr for register)
 - CORS restricted to `ALLOWED_ORIGIN` env var (required in production)
-- Seed endpoints require `x-seed-secret` header when `SEED_SECRET` env var is set
+- Seed endpoints always require a matching `x-seed-secret` header (fails closed, `SEED_SECRET` env var is mandatory) — services like ai-service similarly require `X-Internal-Key` on every call
 - bcrypt password hashing at 12 rounds
 - `forbidNonWhitelisted: true` in ValidationPipe — unknown fields are rejected

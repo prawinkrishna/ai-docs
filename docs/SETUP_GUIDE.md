@@ -1,6 +1,6 @@
 # Setup Guide
 
-Step-by-step instructions to run Rutera locally.
+Step-by-step instructions to run Wayera locally.
 
 ---
 
@@ -137,11 +137,10 @@ Verify: `curl http://localhost:3000/api` should return `"Hello World!"`
 
 ### Seed Sample Data
 
-```bash
-# Without SEED_SECRET set (local dev):
-curl -X POST http://localhost:3000/api/seed
+`SEED_SECRET` is required — set any value in `.env` for local dev, every `/api/seed*` route fails
+closed without it:
 
-# With SEED_SECRET set in .env:
+```bash
 curl -X POST http://localhost:3000/api/seed \
   -H "x-seed-secret: your-seed-secret"
 ```
@@ -189,7 +188,7 @@ npm install
 npm run start
 ```
 
-Verify: `http://localhost:4200` shows the Rutera welcome page.
+Verify: `http://localhost:4200` shows the Wayera welcome page.
 
 ---
 
