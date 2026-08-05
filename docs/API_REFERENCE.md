@@ -768,16 +768,14 @@ Delete influencer.
 
 ## 16. Seed & Scraping
 
-> **Note:** Seed endpoints are blocked in `NODE_ENV=production`. When `SEED_SECRET` is set in the environment, requests must include the `x-seed-secret` header.
+> **Note:** `SEED_SECRET` is always required — every `/api/seed*` route fails closed
+> (`403 Forbidden`) without a matching `x-seed-secret` header, regardless of environment. `/seed`,
+> `/seed/amsterdam`, and `/seed/goa` additionally refuse to run at all when `NODE_ENV=production`.
 
 ### POST `/api/seed`
 Seed the database with sample trip data.
 
 ```bash
-# Without SEED_SECRET
-curl -X POST http://localhost:3000/api/seed
-
-# With SEED_SECRET set
 curl -X POST http://localhost:3000/api/seed \
   -H "x-seed-secret: your-seed-secret"
 ```

@@ -4,6 +4,704 @@ Reverse-chronological log of every session's work. Claude reads this at the star
 
 ---
 
+## [2026-08-05 continued] — Security audit: closed a live cost-abuse gap, found a public-repo secret leak, fixed a fail-open DB wipe; also fixed the stale-domain SEO gap
+
+**Security audit, prompted by "is our Google API/AI usage secure?"** Found and fixed the most
+concrete finding first: **ai-service had zero authentication** — CORS only blocks browsers, not a
+direct `curl`, and the slowapi rate limiter keys on a caller-supplied `X-User-Id` header a direct
+caller can just rotate to dodge. Anyone with the Render URL could hit `/api/v1/generate-trip`
+directly, bypassing `backend-travel` entirely, and run up the Google Places + OpenRouter bill. Fixed
+via a shared secret (`X-Internal-Key` / `INTERNAL_API_KEY`) required on all 10 `/api/v1/*` routes
+(`/health` stays open for Render's liveness probe) — shipped as two paired PRs (`ai-service#10`,
+`backend-travel#30`), **now merged and confirmed live**: a direct unauthenticated call that returned
+`200` before the merge now returns `401`.
+
+One real regression caught before it shipped: the first version read the key in a class field
+initializer that throws if unset — broke NestJS `TestingModule.compile()` for every spec that
+constructs `AiGatewayService`/`ToolsService`/`YoutubeSeedService`, even ones that never call
+ai-service (53-passing baseline dropped to 51). Fixed with a private getter instead — same fail-fast
+guarantee, checked at point of use instead of construction time.
+
+**Separate, larger finding — not yet resolved, flagged to the user**: `backend-travel` is a **public**
+GitHub repo with a real `JWT_SECRET`, `GOOGLE_MAPS_API_KEY`, and `APIFY_TOKEN` sitting in old commit
+history (`.env` committed 3 times across `70fe22d`/`5a503ea` before being untracked in `14f53c2`). A
+compromised `JWT_SECRET` means anyone can forge a valid session token for any user — full account
+takeover, platform-wide. User's response: says these are old/already handled; not independently
+confirmed (rotating requires Render/Google Cloud Console access I don't have, and I won't ask for or
+handle the actual secret values in chat). Repo is still public as of this session.
+
+**A second fail-open gap found while reviewing `seed.controller.ts`**: `/api/seed`, `/seed/amsterdam`,
+`/seed/goa`, and `/seed/youtube` used `if (process.env.SEED_SECRET && seedSecret !== ...)` — which
+**skips the check entirely if `SEED_SECRET` was never set**, so `POST /api/seed` (wipes the entire
+DB) would be open to the whole internet if that var was ever left unset in Render, with only an
+unverified `NODE_ENV === 'production'` check as backup. Fixed to fail closed unconditionally on all 7
+seed routes, matching the pattern the newer routes (`seedMinimal`, `preload-destinations`,
+`backfill-place-catalog`) already used. `SEED_SECRET` is now effectively required everywhere, not
+"recommended" — docs updated across `CLAUDE.md`, `docs/{API_REFERENCE,DEPLOYMENT,README,RUN_AND_BUILD,SETUP_GUIDE}.md`.
+
+**SEO stale-domain gap, from [[project_rebrand]], finally fixed.** `brand.config.ts`'s `domain`/`url`
+still pointed at `wander-waypoints-u8ct.vercel.app` instead of the live `wayera.in` — despite the
+file's own comment promising every meta tag/canonical/sitemap entry would follow automatically from
+one edit. That promise held for anything driven by `SeoService` at runtime, but **`public/sitemap.xml`
+(9 `<loc>` entries), `public/robots.txt`'s `Sitemap:` line, and 4 static meta tags in `src/index.html`
+(canonical, og:url, og:image, twitter:image) are static files SeoService never touches** — all fixed
+directly. Confirmed `wayera.in` resolves (200) before using it as the corrected value.
+
+**Files:** `Wander-waypoints/projects/shared/src/core/brand.config.ts`, `public/sitemap.xml`,
+`public/robots.txt`, `src/index.html`; `backend-travel/src/seed/seed.controller.ts`;
+`ai-service/app/main.py`, `ai-service/app/core/config.py`; `backend-travel/src/ai-gateway/ai-gateway.service.ts`,
+`src/tools/tools.service.ts`, `src/seed/youtube-seed.service.ts`.
+
+**Deploy note carried forward**: `INTERNAL_API_KEY` (ai-service) and `AI_SERVICE_INTERNAL_KEY`
+(backend-travel) must be the same value on both Render services — already done and verified live this
+session. `SEED_SECRET` must also be set on Render now that it's unconditionally required — not yet
+independently confirmed.
+
+---
+
+## [2026-08-05] — Itinerary day-composition fixes: cafe-stuffed days + the same place scheduled twice
+
+**The bug, found by the user reading a real generated itinerary.** The live Chennai -> Udaipur
+generation produced a **Day 1 of seven cafes back to back** plus lunch and dinner, and zero
+sightseeing — despite "culture & heritage" being one of the two selected interests. Every individual
+stop scored legitimately well on `rating x log(review_count)`; the day as a whole was useless. This
+is the failure the user summarized as "the engine optimizes for high-rated nearby places instead of
+creating the best travel experience".
+
+**Root cause chain** (all in `ai-service/app/services/itinerary_scheduler.py`):
+1. `_select_places()` only pulled `category == "restaurant"` into the dedicated meal-slot pool —
+   **`cafe` stayed in the sightseeing pool**, competing for the same slots as City Palace.
+2. `INTEREST_TO_CATEGORIES["food & local cuisine"] = ["restaurant", "cafe"]` bubbled every cafe to
+   the front of the candidate list, ahead of "culture & heritage"'s temples/landmarks.
+3. Udaipur genuinely has a deep bench of highly-rated, heavily-reviewed cafes, so they won on merit.
+4. **No per-category cap anywhere in the v1 selection path** — nothing stopped 7+ cafes being picked.
+5. `_cluster_by_day()` is purely geographic (k-means on lat/lng, zero category awareness), so a cafe
+   district clusters into a single day's bucket.
+
+Note this is the exact failure mode Phase 5's `place_scoring.py` (`SCORING_V2`) was built to prevent
+— but that ships behind a flag, default off, so the uncapped v1 path ran.
+
+**Fix (deliberately the smallest change that fixes it, TDD).** Wrote the failing test first and
+confirmed it reproduced the bug almost exactly (synthetic Udaipur-shaped pool -> `Day 1: ['Cafe 0',
+'Cafe 2', 'Cafe 3', 'Restaurant 5', 'Cafe 10', 'Cafe 14', 'Cafe 8', 'Cafe 5', 'Restaurant 2']`),
+including with `interests=[]` — proving popularity sorting alone causes it, not just the interest
+steer. Then:
+- New `CATEGORY_PER_DAY_CAP = {"cafe": 1, "bar": 1, "shopping": 2}`. Only *break* categories are
+  capped; real sightseeing (temple/landmark/museum/park/...) stays uncapped so a museum-rich city
+  can still schedule museums freely.
+- New `_apply_category_caps()` — applies caps at **selection** time as a **preference ordering, not
+  a hard filter**: surplus is pushed to the back of the list, never dropped, so a destination whose
+  only real options are cafes still fills its days rather than scheduling nothing.
+- Per-day guard in `_schedule_day()` — selection-time caps stop pool domination but can't stop
+  *geographic* stacking, so a day at its cap overflows the place into the existing B8 reinsertion
+  pass rather than dropping it.
+- Matching guard in `_try_reinsert_overflow()` — without it the per-day guard just moves the pile-up
+  one day over.
+
+**Proof.** New `ai-service/tests/test_scheduler_diversity.py` (7 tests): the regression itself across
+3 interest configurations, "every day has real sightseeing", plus two guard tests that the fix
+doesn't cheat — **caps stay soft when there is nothing else to schedule**, and **throughput doesn't
+regress** (a "fix" that just schedules fewer places would fail). Full suite: **154 passing**
+(147 before + 7 new), zero regressions across the 125-case Phase 7 golden suite.
+
+Then re-ran `build_skeleton()` against the **real cached Udaipur Google Places data** with the exact
+inputs that produced the bug (zero API cost — all local, cache already warm):
+- **Day 1 before**: 7 cafes + 2 restaurants, zero sightseeing.
+- **Day 1 after**: Navlakha Mahal, Karni Mata Mandir, the Karni Mata ropeway, Pichola Lake, Fateh
+  Sagar Lake, 1 cafe, 2 meals.
+- Every day now holds at most 1 cafe; 46 stops scheduled vs 48 before (throughput held), 0 unscheduled.
+
+**Files:** `ai-service/app/services/itinerary_scheduler.py`, `ai-service/tests/test_scheduler_diversity.py` (new, 9 tests).
+
+**Deliberately NOT done** (user: "remember the plan we will do later"): the user's full 19-phase
+"Next-Generation Deterministic Itinerary Planning Engine" RFC — POI classification, one-time AI
+enrichment per destination, an Experience Planner layer, day themes, time-slot scheduling, energy/
+walking/crowd/seasonal models, weighted route optimization, multi-pass scheduling. Agreed direction,
+to be discussed step by step before building. `SCORING_V2` also still off.
+
+### Second fix, same session: the same place scheduled twice
+
+Verifying the cafe fix on real data surfaced a second, arguably more visible bug — **the same
+physical place appearing on two different days of one trip**: City Palace as a `Museum` on day 2 and
+as a `Viewpoint` on day 7, Gangaur Ghat and Ambrai Ghat likewise. Cause: `PlacesCacheService` issues
+one Text Search per category, so a place matching several comes back once per match (same
+`googlePlaceId`, same coordinates, different `category`). NestJS dedupes by `googlePlaceId` when
+writing its own catalog (95 raw -> 90 for Udaipur) but hands the scheduler the **raw** list.
+
+Fix: `_place_identity()` + `_dedupe_places()`, applied at the top of `_select_places()` so it covers
+both the v1 and `SCORING_V2` paths. Identity is Google's id when present, falling back to
+name + coarse coordinates so id-less legacy/Photon rows still collapse instead of all sharing one
+empty key. Where copies differ only by category, **the copy matching the traveller's interests
+wins** — an art-and-museums traveller gets City Palace as the 120-minute Museum they asked for, not
+a 30-minute Viewpoint.
+
+Two more tests (9 total in the new file): "same place is never scheduled twice", and
+"dedupe prefers the category the traveller asked for". **156 passing**, zero regressions.
+
+Re-verified on the real cached Udaipur data — dedup produced exactly 90 unique places from 95 raw,
+matching NestJS's own catalog count:
+
+| | Before | After |
+|---|---|---|
+| Repeated places | City Palace, Gangaur Ghat, Ambrai Ghat (x2 each) | none |
+| Day balance (stops/day) | 8/6/7/5/5/4/**10**/**1** | 8/3/7/5/7/7/5/5 |
+| Days missing meals | day 8 (a single cafe, no lunch or dinner) | none |
+
+**The near-empty day 8 repaired itself** as a side effect — the duplicates had been distorting both
+the geographic clustering and the restaurant pool.
+
+**Known-remaining issues (not fixed, logged for that plan):**
+- **Thin days still possible** — day 2 above is 1 park + 2 meals. Much better than an empty day, but
+  geographic k-means still balances *location*, not day *weight*.
+- **Google category mis-mapping** — "Taj Lake Palace" came back categorized as `beach`.
+
+---
+
+## [2026-08-04 continued 8] — Itinerary engine rebuild: pre-keys smoke test, found + fixed a real regex bug (uncommitted)
+
+User asked to test everything once more before adding real `GOOGLE_PLACES_API_KEY`/`OPEN_ROUTER`
+keys. Ran the full test suites again (146 ai-service, unchanged Nest/Jest split — all still clean),
+then started `ai-service` itself for the first time this session (with a placeholder `OPEN_ROUTER`
+value just to get past its module-load-time client instantiation — real calls still fail cleanly
+with a proper `ai_provider_unavailable` error response, not a crash). Found and killed a stray
+already-running `uvicorn` process that had been silently crash-looping on the same missing-key issue
+since earlier in the session (explains why `curl localhost:8000` kept returning connection-refused).
+
+**Re-ran the full `/create-trip` click-through with `ai-service` now actually reachable** (previous
+Phase 6 testing only exercised the totally-unreachable case). Caught two more things:
+
+1. **Stale dev-server cache** — `ng serve` had been running since before some of today's Phase 7/8
+   edits and threw a phantom `NG9: Property 'flightNumber' does not exist` overlay error on
+   `trip-details.page.html:281`, even though the source file was already correct (confirmed via
+   `grep` and several clean `ng build` runs). Restarted the dev server + cleared `.angular/cache`;
+   overlay gone. Not a code bug — a reminder that a long-running watch-mode dev server can drift out
+   of sync with source, and its error overlay isn't authoritative when that happens.
+
+2. **A real bug**: typed "Family trip, love culture and shopping, **moderate budget**" into the
+   free-text box. `ai-service` correctly failed the extraction call (placeholder key), triggering the
+   regex fallback — but `parseBudget()`'s low-tier regex was `/budget|cheap|backpack/i`, which matches
+   the bare word "budget" anywhere in the text, including "**moderate** budget." Result: a trip
+   described as moderate-spending got tagged low/cheap. Fixed in `create-trip.component.ts`: check
+   for `moderate|medium|mid-range|comfort` *before* the low-tier check, and require an actual
+   cheap/tight qualifier alongside "budget" (`low budget`, `tight budget`, `on a budget`, etc.) rather
+   than treating the bare word as a signal on its own. Re-tested the identical phrase after the fix —
+   now correctly resolves to Family / **Comfort** / Culture & Heritage / Shopping. This bug was ported
+   verbatim from the now-deleted `plan-trip.component.ts` in Phase 6 and had never been exercised with
+   this specific phrasing before — exactly the kind of thing only live-testing with real user-shaped
+   input catches, not unit tests written by the same person who wrote the regex.
+
+**Confirmed end-to-end with `ai-service` reachable**: `POST /trip` → 201 → `POST /trip/:id/generate`
+→ 202 → polling → clean, fast `ai_provider_unavailable` failure (seconds, not the ~120s timeout from
+the totally-unreachable case) → `generationStatus: 'failed'` → graceful redirect to trip-details,
+zero console errors. Stopped the placeholder-key `ai-service` instance afterward so port 8000 is
+free for the user's real `.env`.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-8.
+
+---
+
+## [2026-08-04 continued 7] — Itinerary engine rebuild: Phases 7 & 8 shipped — all 8 phases now done (uncommitted)
+
+Direct continuation, same session, user asked to "complete 7 and 8 also." Scope: Phase 7 (evaluation
+gate) and Phase 8 (adapt) of `~/.claude/plans/so-now-how-we-nifty-torvalds.md` — **the last two
+phases of the plan**. Split across `backend/ai-service` (Phase 7) and `backend/backend-travel`
+(Phase 7.3's UI half + all of Phase 8).
+
+**Phase 7 — golden-file evaluation gate.** New
+`backend/ai-service/tests/test_scheduler_golden.py`: 20 synthetic destination fixtures × 3 paces ×
+2 budgets (125 parametrized cases), asserting the invariants any scheduler change must hold —
+nothing scheduled while closed, no day exceeds the 12h budget window, every non-empty day has both
+lunch and dinner, no sightseeing place silently vanishes (scheduled + unscheduled == selected), and
+cost scales with budget tier. **This immediately found two real bugs no prior unit test caught**:
+1. `clock` (the running time-of-day cursor in `_schedule_day`) advanced by the travel time to a
+   place *before* checking whether that place was even open — so a rejected (closed) place still
+   permanently "spent" its travel time, corrupting the rest of the day's schedule for every
+   subsequent stop. Fixed by only committing the travel-time advance once a place is confirmed
+   accepted; a rejection now rolls the clock back to its pre-travel value (keeping only a
+   meal-insertion's advance, since that already legitimately happened).
+2. A busy "packed"-pace day could greedily fill every remaining minute with sightseeing stops and
+   leave *genuinely* no room for dinner by the time the scheduler got around to checking — "every
+   day has both meals" and "no day exceeds 12h" are both real constraints that can conflict. Fixed
+   by reserving dinner's slot (duration + buffer) against the day-end boundary proactively, while
+   packing sightseeing stops, rather than reacting to a shortfall afterward.
+   Also separately fixed the day-end overrun the plan didn't explicitly call out but the same gate
+   would have caught anyway: both the opportunistic and force-inserted dinner paths could push a
+   dinner's end time past `DAY_END_MIN` outright (a 75-minute dinner starting right at the edge of
+   `DINNER_WINDOW` didn't check whether it would still fit).
+
+Also fixed Phase 7's other named item — **positional-merge fragility** in `planning_agent.py`'s
+`_run_with_skeleton()`: the decoration LLM call's response was matched back to scheduled activities
+by array index (`dec_activities[i]`), which silently mismatches if the model returns a different
+count or order than requested. `build_skeleton()` now stamps a stable `activity_id` on every
+activity once the day lists are final; the decoration prompt asks the model to echo it back, and the
+merge keys off that id (falling back to positional only if a model omits it).
+
+**Phase 7 — flight-number hallucination liability, fixed across all 3 repos.** The plan calls this
+"a liability, not a bug": `getting_there`/`getting_back` carried LLM-fabricated flight numbers
+(e.g. "6E-451") that read as a real booking. Fixed at the source — both prompts in
+`planning_agent.py` (skeleton-decoration and full-generation paths) now explicitly instruct the
+model never to invent a specific flight/train number, and a new `sanitize_journey_leg()` strips any
+`flight_number` the model emits anyway and stamps `is_estimate: true`, applied defensively to all
+three journey-leg fields on every return path. On the Nest side, `Trip` entity, `trip.service.ts`'s
+snake_case→camelCase mapping, and the `create-trip.dto.ts` manual-edit DTO all had `flightNumber`
+removed / `isEstimate` added — removing it from the seed-data object literals in
+`goa-seed.service.ts` (which had its own hardcoded demo flight numbers) surfaced a cluster of
+confusing, unrelated-looking TS overload-resolution errors elsewhere in that file, a good reminder
+that TS excess-property-checking on object literals can produce misleading error messages far from
+the real cause. On the Angular side, `trip-details.page.ts`/`.html`/`.scss` drop the dead
+flight-number tag UI (nothing populates it anymore) and add a visible "⚠️ Estimated — verify before
+you book" caveat banner using the design system's warning color.
+
+**Phase 8 — concrete weather-swap nudge.** `daily-brief.service.ts`'s adverse-weather notification
+used to just say "{stop} might not be ideal." It now calls a new `PlaceService.findIndoorSwap()` —
+nearest indoor catalog place (museum/temple/landmark/shopping/cafe) in the same
+`geoDestinationId`, ranked by a loose interest-ID→category match against the traveler's saved
+`travelPreferences.interests`, filtered to ones open that weekday (checked against the real
+`openingHoursJson` Phase 3 populated) — and upgrades the message to "try {swap} instead of {stop}."
+Zero LLM, zero Google calls; fails open to the old generic phrasing if the catalog has nothing
+suitable nearby.
+
+**Phase 8 — `POST /trip/:id/reflow-day`.** New deterministic single-day re-run: `TripService.
+reflowDay()` finds every weather-sensitive `TripPlace` on the given day, resolves the trip's real
+day-of-week from `startDate + (dayNumber-1)`, and swaps each into the nearest open indoor
+alternative via the same `findIndoorSwap()` the daily-brief nudge uses — deduping so two stops
+don't get swapped to the same replacement. A stop with no suitable indoor alternative is left as-is
+rather than erroring. `TripModule` and `DailyBriefModule` both needed `GeoDestinationModule` (and
+`PlaceModule` for daily-brief) added to their imports for this — `GeoDestinationService` isn't
+`@Global()`, so it has to be imported into every module that injects it directly, not just
+transitively through another module.
+
+**Live-verified this time, not just typechecked** — after the RedisCacheService circular-import bug
+earlier in this session (invisible to `tsc`/`nest build`/Jest, only caught by a real app boot),
+booted `backend-travel` myself against a throwaway local Postgres database + generated secrets
+(never touching the user's real `.env`, which stayed permission-blocked) specifically to confirm the
+new Phase 7/8 cross-module DI wiring (`TripModule`→`GeoDestinationModule`, `DailyBriefModule`→
+`PlaceModule`+`GeoDestinationModule`) resolves cleanly. `"Nest application successfully started"` —
+confirmed clean; the only error was `EADDRINUSE` on port 3000, expected since the user's own
+instance was already running there. Database and secrets discarded immediately after.
+
+**Tests**: 25 new golden-file test cases in `test_scheduler_golden.py` (125 parametrized runs) plus
+the existing 21 — 146 total in `ai-service`, all passing. `tsc --noEmit` + `nest build` clean on
+`backend-travel`; `ng build Wander-Waypoints` clean on the frontend. Same 53-passing/16-pre-existing-
+broken-boilerplate split as every prior phase — zero new Jest regressions.
+
+**All 8 phases of the itinerary-engine plan are now code-complete.** Two items remain deliberately
+unbuilt, both flagged for the user rather than guessed at: Phase 4.5 (switching off the free
+OpenRouter tier — a real billing decision) and `SCORING_V2` staying off by default (Phase 5 — the
+only phase with subjective quality-regression risk, ship-behind-flag was the plan's own mitigation).
+Live AI-generation-path verification (Phases 2/3/5's actual scheduler/catalog/scoring logic running
+against real Google Places/OpenRouter responses) still hasn't happened — that needs the user's own
+API keys.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-6.
+
+---
+
+## [2026-08-04 continued 6] — Itinerary engine rebuild: live verification, found + fixed a real bug (uncommitted)
+
+Direct continuation of the Phase 6 entry below, same session. User ran `backend-travel` locally
+against a real Postgres/Redis to click through the Phase 6 UI — this immediately surfaced a real bug
+Phase 4's changes had introduced, which none of the typecheck/build/unit-test passes across Phases
+2-6 had caught.
+
+**Bug found and fixed**: `RedisCacheService` (new in Phase 4) failed to resolve at Nest bootstrap —
+`"Nest can't resolve dependencies of the RedisCacheService (?)... argument dependency at index [0]"`.
+Root cause: a circular import between `redis.module.ts` (imports `RedisCacheService` to register it
+as a provider) and `redis-cache.service.ts` (imported the `REDIS_CLIENT` token back from
+`redis.module.ts`). Depending on module load order, that cycle could leave `REDIS_CLIENT` `undefined`
+at the point `@Inject(REDIS_CLIENT)`'s decorator metadata gets evaluated — Nest then has no token
+name to report, which is exactly why the error said the generic "dependency" rather than
+"REDIS_CLIENT". Fixed by extracting the token into its own file, `redis-client.token.ts`, that both
+`redis.module.ts` and `redis-cache.service.ts` (plus the two pre-existing importers,
+`auth.service.ts` and `place.service.ts`) import from — breaks the cycle entirely. This class of bug
+is invisible to `tsc --noEmit`, `nest build`, and Jest unit tests (which mock providers rather than
+doing a real DI resolution pass) — it only surfaces on an actual app bootstrap, which is exactly why
+none of Phases 2-6's typecheck/unit-test-only verification caught it. Direct evidence for why live
+verification matters, not just a nice-to-have.
+
+**Live click-through, first one since the Phase 0/1 session**: registered a throwaway test account
+("Phase6 QA Verify"), navigated `/create-trip` with `ai-service` deliberately left down (backend-
+travel + Postgres + Redis up). Confirmed, with zero console errors throughout:
+- Free-text blur → extraction call fails open (ai-service down) → **regex fallback correctly parses**
+  "Me and my wife want a luxury trip, we love beaches and food, vegetarian" into Couple / Luxe /
+  Beaches+Food chips, all pre-selected and visibly checked.
+- **Chips don't get re-clobbered on a second blur** — typed different text afterward ("solo trip on a
+  budget, into museums and shopping"); the already-set chips stayed exactly as the user last left
+  them rather than silently flipping to match the new text, confirming the "first extraction/fallback
+  seeds it, the chips are the user's editing surface after that" design decision actually holds.
+- Manual chip toggling (select/deselect single-select, conditional Street-food group appearing only
+  once a Diet chip is picked) all behave correctly.
+- Full submit flow: `POST /trip` (201) → `POST /trip/:id/generate` (202, async) → frontend polls
+  `GET /trip/:id` every ~2s → backend's 120s call to the (deliberately down) `ai-service` times out
+  server-side → `generationStatus` flips to `'failed'` → frontend detects this and **redirects
+  gracefully** to `/trip-details/:id` instead of hanging or erroring, exactly per
+  `pollForGeneration()`'s design. Trip page renders correctly (title, origin, dates, 0 stops, correct
+  author) with zero console errors.
+
+**Still not verified this pass**: the actual AI generation logic itself (Phases 2, 3, 5's scheduler/
+catalog/scoring code) — that needs `ai-service` running, which needs `GOOGLE_PLACES_API_KEY`/
+`OPEN_ROUTER` keys nobody has supplied yet. Everything *up to* the AI call is now live-confirmed
+working; the AI call's internals are still only unit-test-verified.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-5. The
+`RedisCacheService` fix is a correction to already-uncommitted Phase 4 work, not a new phase.
+
+---
+
+## [2026-08-04 continued 5] — Itinerary engine rebuild: Phase 6 shipped, dead page deleted (uncommitted)
+
+Resumed from the Phase 5 entry directly below, same session. Scope: Phase 6 of
+`~/.claude/plans/so-now-how-we-nifty-torvalds.md` — the input layer. Spanned all three repos: Python
+(`trip_type` threading), Angular type (`TripGenerationParams`), and the bulk of the work in
+`Wander-waypoints` (the `/create-trip` UI).
+
+**Research first, since the plan's own numbers were stale**: spawned an Explore agent to trace the
+whole chain before touching code. Found the plan's "~1273 lines" for `plan-trip.component.ts` was
+wrong (actually 644 — the file had already shrunk since the plan was written) and its claim that
+`party_size` is "extracted today, dropped on the floor" doesn't hold — `party_size` doesn't exist
+anywhere in any of the three repos, only the categorical `trip_type` (solo/couple/family/group).
+`trip_type` **is** a real extract-then-drop bug (present in `ExtractedTripSlots` and plan-trip's own
+`TripSlots` tracking, but never copied into `TripGenerationParams`/`AgentPipelineRequest`) — that's
+the one that got fixed. Confirmed `plan-trip` was genuinely dead (zero route declarations, zero
+imports from anywhere) before deleting it.
+
+**`trip_type` threaded end-to-end** (the real "extracted but dropped" fix): `AgentPipelineRequest`
+(schemas.py) → `main.py`'s `/api/v1/generate-trip` → `agent_pipeline.generate()` →
+`planning_agent.run()` → a one-line "Traveling as: {trip_type}" addition to both the
+skeleton-decoration and full-generation prompts (informational context only — no special-case
+family/couple logic, the model's own judgment handles the framing). `TripGenerationParams`
+(Angular) also gained the field for the two other live callers of `aiService.generateTrip()`
+(`trip-details.page.ts`, `import.component.ts`), even though `create-trip`'s own generation path
+bypasses that typed interface entirely (untyped params object into `POST /trip/:id/generate`).
+
+**`/create-trip` gained editable chips**, pre-filled by the free-text box's existing `blur` — 1 cheap
+LLM call (`extractTripIntent`, already fully built and live, previously reachable only from the dead
+plan-trip page) populates trip-type/budget/pace/interests/diet/street-food chips, all still
+user-editable afterward. New `create-trip-chips.config.ts` (trimmed vocab — no duration/origin/date
+chip groups, since create-trip already has dedicated fields for those; unlike the plan's instruction,
+did **not** move this to `projects/shared/src/core/` — Studio is paused and nothing else needs it, so
+relocating would be pure speculative reuse against CLAUDE.md's own "don't design for hypothetical
+future requirements" guidance). Added a `pace` chip group create-trip never had at all (plan-trip
+didn't collect `travel_style` via chips either — LLM/regex only) since it's a core scheduling input
+worth the same first-class treatment as budget/interests. On extraction failure/timeout, falls back
+to 3 of plan-trip's regex parsers ported verbatim (`parseTripType`, `parseBudget`, `parseInterests`
+— the other 4 parsers, for destination/duration/origin/date, weren't needed since create-trip already
+collects those via real form fields, not chat text). `MatChipsModule` added directly to
+`app.module.ts` (it was only imported-not-exported inside `SharedModule`, confirmed by checking
+`shared.module.ts`'s `exports` array before assuming it'd just work).
+
+**Deleted `src/app/pages/plan-trip/`** entirely (644-line component + `plan-questions.config.ts` +
+`plan-markdown.pipe.ts`, ~950 lines total) after porting what was needed — re-confirmed zero
+references anywhere before deleting.
+
+**Verification — the first live click-through this session**: discovered local Postgres and Redis
+are both actually running (`pg_isready`/`redis-cli ping` both succeeded) — earlier phases assumed no
+DB was available and settled for typecheck/unit-test-only verification, but that assumption was
+never actually checked. Neither `backend-travel` nor `ai-service` has a `.env` file, though, and the
+local Postgres is a shared dev instance already hosting two unrelated projects' databases — standing
+up a throwaway `traveldb` + fabricated JWT_SECRET would still not reach real AI verification without
+the user's own `GOOGLE_PLACES_API_KEY`/`OPEN_ROUTER` keys, so that's flagged for the user rather than
+done unprompted. Did run the Angular dev server standalone: `ng build`/`tsc --noEmit` both clean
+(same pre-existing NG8107 warnings as always, none new), app boots with zero console errors, and
+`/create-trip` correctly redirects to `/login?returnUrl=%2Fcreate-trip` (the route guard — confirmed
+still working, not broken by the `MatChipsModule`/routing-adjacent changes). The new chip UI itself
+is **not yet visually confirmed** — that needs either a login-capable local stack or the deployed
+dev environment.
+
+**Tests**: no new automated tests this phase (pure UI wiring + a straightforward parameter-threading
+change; the ported regex parsers are unit-testable but weren't tested in their original home either).
+`ai-service`: 21/21 still passing, `py_compile` clean on all 4 touched files. `Wander-waypoints`:
+`ng build Wander-Waypoints` and `tsc --noEmit` both clean.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-5.
+
+---
+
+## [2026-08-04 continued 4] — Itinerary engine rebuild: Phase 5 shipped, off by default (uncommitted)
+
+Resumed from the Phase 4 entry directly below, same session. Scope: Phase 5 of
+`~/.claude/plans/so-now-how-we-nifty-torvalds.md` — real scoring, replacing popularity-only ranking.
+Split across `backend/ai-service` (the scoring engine itself) and `backend/backend-travel` (a small
+Places-cache addition it depends on).
+
+**New `app/services/place_scoring.py`** (`backend/ai-service`): documented linear score —
+`bayesian_rating(place) + interest_match − budget_mismatch − distance_from_centroid_penalty` —
+gated by `open_on_any_trip_day()` as a hard exclusion (not a score term: a place closed every day of
+the trip shouldn't be selectable no matter how well it scores), then `select_by_mmr()` greedily picks
+places, paying a category-saturation penalty per already-picked place in that category and enforcing
+per-category caps so a handful of 5-star museums can't crowd out every other category. Bayesian
+rating uses a 20-vote prior toward the candidate pool's mean rating — the concrete fix for "a place
+with 5.0★ and 3 reviews shouldn't outrank a well-reviewed 4.8★."
+
+**Wired in behind a flag, not the default**: `itinerary_scheduler.build_skeleton()` takes
+`use_scoring_v2` (default `False`); `core/config.py` gets a new `SCORING_V2` env var (default
+`False`) that `planning_agent.py` reads and passes through. The old flat-popularity-slice
+`_select_places()` path is completely unchanged and stays live until `SCORING_V2=true` is set —
+this is the plan's own explicit risk mitigation, since Phase 5 is the only phase with subjective
+itinerary-quality regression risk rather than a pure correctness fix.
+
+**B-adjacent gap closed**: `INTEREST_TO_CATEGORIES` was missing `"mountains & scenic viewpoints"`
+and `"nightlife"` even though both exist in `INTEREST_PROMPT_PHRASES` (`ai-gateway.service.ts`) —
+selecting either interest chip silently did nothing. `mountains & scenic viewpoints` now maps onto
+the two closest existing categories (`viewpoint`, `park`) — no new Places category needed.
+`nightlife` needed a real new category: added a 10th `CATEGORY_QUERIES` sub-query (`bar`) to
+`places-cache.service.ts` — a real, bounded cost increase (+$0.035/**new** destination, already
+cached destinations pick it up on their next 30-day TTL refresh, not immediately) that the plan
+itself already called out and priced, unlike the open-ended paid-LLM/priceLevel decisions deferred
+in earlier phases — so this one shipped rather than being flagged. Threaded `bar` through
+`CATEGORY_DEFAULT_DURATION_MIN`, `CATEGORY_HOURS_TEXT` (same-day fallback range, since the fallback
+parser doesn't handle overnight wrap like the real per-place parser does), `budget.py`'s
+`CATEGORY_BASELINE_MINOR`, and `planning_agent.py`'s `_CATEGORY_GROUPS` prompt formatting.
+
+**Tests**: 9 new pytest cases for `place_scoring.py` (bayesian rating ordering, budget-fit direction,
+the open-gate excluding an always-closed place while passing through unknown-hours/no-start-date
+cases, per-category cap enforcement, and the intentional "every category capped — fill via top score
+rather than under-fill the day" fallback). One test's own math was wrong on the first pass (asked for
+more picks than 2 capped categories could supply, then flagged the resulting cap overrun as a bug) —
+caught by actually running it rather than trusting the hand-trace, fixed by splitting into two tests
+that each pin one real behavior. All 21 ai-service tests pass (12 from Phase 2 + 9 new); `py_compile`
+clean on all 7 touched/new Python files. Nest side: `tsc --noEmit` + `nest build` clean, same 53
+passing / 16 pre-existing-broken-boilerplate split as Phase 4.
+
+**Not done this pass**: same live-verification caveat as Phases 2-4 — typecheck + unit-test verified
+only. `SCORING_V2` staying off by default means this phase carries zero live-behavior risk until
+someone deliberately flips it and validates against real generations.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-4.
+
+---
+
+## [2026-08-04 continued 3] — Itinerary engine rebuild: Phase 4 shipped, one item deliberately deferred (uncommitted)
+
+Resumed from the Phase 3 entry directly below, same session. Scope: Phase 4 of
+`~/.claude/plans/so-now-how-we-nifty-torvalds.md` — drive Google spend to ~0, `backend/backend-travel`.
+
+**New `RedisCacheService`** (`redis/redis-cache.service.ts`, registered in the existing `@Global()`
+`RedisModule` — injectable anywhere with no extra module import): generic fail-open
+`getOrSet<T>(key, ttlSeconds, fn)` cache-aside helper on top of the existing auth-only
+`REDIS_CLIENT`. Everything else in this phase builds on it.
+
+**New route-leg cache** (B-adjacent cost fix, the plan's highest-value Phase 4 item): new
+`route_leg_cache` Postgres table (migration `1785900000000-AddRouteLegCache`, unique on
+originKey+destKey+mode, coords rounded to 4dp) backed by Redis (90d TTL) as a fast L1.
+`route-calculator.service.ts`'s `calculateDayRoute()` now decomposes a day into legs, checks each
+against the cache, and returns entirely from cache (**zero Directions calls**) when every leg is
+known — only falls through to the original single-call-with-waypoints Directions request when ≥1 leg
+is missing, then backfills the cache from that response so any future trip reusing any of these legs
+— even a totally different itinerary — is free. Because Phase 2's k-means clustering keeps a day's
+stops geographically close and the Phase 3 catalog is finite per destination, hit rate should
+converge toward ~100% for popular destinations over time.
+
+**B12 fixed, with an honest caveat**: `getPlaceAutocomplete()`/`getPlaceDetails()` now thread an
+optional `sessionToken` through to Google's Places Autocomplete/Details APIs (backend + frontend
+`PlaceSearchService`), so a full typing session bills as one unit instead of per keystroke. **But**:
+investigation before touching anything found `PlaceSearchService.getPlaceAutocomplete/getPlaceDetails`
+have **zero live callers** anywhere in the frontend — the one component that imports
+`PlaceSearchService` (`place-search-dialog.component.ts`) uses `searchPlaces()` (Photon via
+`/place/search-proxy`), not the Google-backed autocomplete methods, and `/create-trip`'s destination
+field is plain text with no autocomplete UI at all. So this fix is correct and now available for
+whenever this UI gets built (plausibly Phase 6), but isn't saving any money today — the bug wasn't
+actively costing anything.
+
+**Killed the memory leak, not the "duplicate"** — corrected the plan itself here.
+`destination.service.ts`'s `getWeather(lat, lng)` and `weather.service.ts`'s
+`getWeather(destination, startDate, endDate)` both had their own unbounded process-lifetime `Map`
+caches (a real memory leak, confirmed), but on inspection they are NOT duplicate implementations of
+the same feature as the plan assumed: one returns current conditions + 3-year monthly climate
+normals for a destination-guide page, the other returns a specific trip's day-by-day forecast/archive
+for its exact date range — different shapes, different callers, both actively used. Deleting one and
+repointing callers at the other (the plan's literal instruction) would have silently broken whichever
+survived. Fixed the actual bug instead: both Maps replaced with `RedisCacheService` (6h TTL for
+weather, 30d for the Open-Meteo city→coords geocode, fail-open) — leak gone, features intact,
+documented the correction in both files.
+
+**Phase 4.5 (paid LLM + structured output) deliberately not touched.** The plan wants
+`core/config.py` off `openai/gpt-oss-120b:free` onto a paid Gemini Flash Lite model, plus OpenRouter
+structured-output mode to remove the `raw.find("{")` JSON-extraction surgery. Left both alone:
+switching the default model is a real billing decision on the user's OpenRouter account, not a code
+correctness fix, and enabling `response_format` isn't guaranteed to be supported by the current free
+model — flipping it blind risked breaking generation outright with no way to verify against a live
+OpenRouter call this session. Same posture as leaving `priceLevel` unpopulated in Phase 3: the
+capability is scoped and understood, but the spend/risk decision is the user's, not a default to
+silently flip.
+
+**Tests**: 7 new test cases (`route-calculator.service.spec.ts` — full-cache-hit/zero-Directions-calls,
+full-miss-then-backfill, partial-miss-still-one-call, Postgres-fallback-on-Redis-miss;
+`weather.service.spec.ts` — routes through RedisCacheService for both geocode and weather keys,
+serves from cache with zero HTTP calls, fails open to `[]` rather than throwing). All pass;
+`tsc --noEmit` + `nest build` clean; zero new regressions against the same pre-existing 16-suite
+boilerplate baseline (53 passing now, up from 46 after Phase 3).
+
+**Not done this pass**: same live-verification caveat as Phase 3 — no running Postgres/Redis/Google
+key this session, so this is typecheck + unit-test verified only, not click-through verified.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-3.
+
+---
+
+## [2026-08-04 continued 2] — Itinerary engine rebuild: Phase 3 shipped (uncommitted)
+
+Resumed from the Phase 2 entry directly below, same session. Scope: Phase 3 of
+`~/.claude/plans/so-now-how-we-nifty-torvalds.md` — knowledge layer / stable place identity, entirely
+in `backend/backend-travel`. Phase 3.1 of the plan (the geo_destination normalization work) had
+already been pulled forward into Phase 0, so this picked up at "promote `Place`."
+
+**`Place` entity promoted** (migration `1785800000000-AddPlaceCatalogIdentity`): added
+`googlePlaceId`, `geoDestinationId` (indexed FK), `subCategory`, `reviewCount`, `priceLevel`,
+`businessStatus`, `openingHoursJson`, `fieldFetchedAt` (per-field last-fetch timestamps),
+`source`. Partial unique index on `googlePlaceId` (`WHERE ... IS NOT NULL`) so the many existing
+rows with no id don't collide with each other. Legacy `category` column left alone for existing
+reads; new rows still populate it (title-cased `subCategory`) since it's `NOT NULL`.
+
+**B9 fixed** — `places-cache.service.ts` used to fetch Google's real `place.id`, use it for
+in-request dedup, then strip it before writing (`{ _id, ...place } = ...`). Now kept as
+`googlePlaceId` and every fresh Text Search fetch upserts into the `place` catalog (not just the
+`PlaceFactsCache` blob, which stays the read path for one more release per the plan). Deduped by
+`googlePlaceId` before the upsert batch — a real place can legitimately match more than one category
+sub-query (e.g. a landmark that's also a viewpoint), and two rows with the same id in one `save()`
+batch would have hit the new partial unique index.
+
+**New `PlaceFreshnessCron`** (`place-freshness.cron.ts`, daily at 4am): per-field TTLs
+(core/geo 365d, hours/rating 30d, businessStatus 14d), refreshes only stale field groups via a
+narrow-field-mask Places Details call (`PlacesCacheService.fetchPlaceDetails()`, new), never on the
+request path. Bounded to 300 scanned / 100 refreshed per run so a growing catalog can't turn one
+cron tick into an unbounded bill.
+
+**B11 fixed** — `place.service.ts`'s `geocodePlaceName()` docstring claimed Google but actually
+called Photon (OSM) uncached, every time, ignoring any verified coordinates the catalog already had.
+Real order now: catalog lookup (free, no network) → Redis (`geocode:{dest}:{name}`, 30d TTL, using
+the existing global `REDIS_CLIENT`, fail-open if Redis is down) → Photon, caching the result
+afterward. Docstring corrected.
+
+**New backfill path** (`BackfillPlaceCatalogService` + `POST /seed/backfill-place-catalog`,
+same safety posture as `preload-destinations`: requires `x-seed-secret`, defaults to dry-run):
+walks every `PlaceFactsCache` blob into `geo_destination` + `place`, matching on
+`name + round(lat,4) + round(lng,4)` since those old blobs discarded the real place_id. Idempotent —
+safe to re-run; a place already catalogued (by googlePlaceId or the name+coords match) is skipped,
+not duplicated.
+
+**priceLevel deliberately left unpopulated everywhere** — the plan flags that widening the Places
+field mask can bump the Google SKU tier and cost real money ("price before shipping"), so the column
+exists (schema future-proofing) but no live code path fetches it yet. Left for a deliberate,
+priced decision later rather than guessed at here.
+
+**Tests**: 4 new/updated spec files, 15 new test cases total (`places-cache.service.spec.ts` extended
+for the catalog-upsert path incl. the dedup-collision case above; `place.geocode.spec.ts` new,
+pinning the catalog→Redis→Photon fallback order incl. Redis-down fail-open;
+`place-freshness.cron.spec.ts` new, covering TTL-per-group, narrow field masks, never-fetched
+handling, fail-open on a failed Details call, and the per-run refresh cap;
+`backfill-place-catalog.service.spec.ts` new, covering dry-run, real writes, both idempotency paths,
+and the missing-GeoDestination edge case). All pass; `tsc --noEmit` and `nest build` both clean;
+zero new regressions against the same pre-existing 16-suite boilerplate-test baseline noted in the
+Phase 0/1 entry (unrelated services, zero mocks, broken before this session too).
+
+**Not done this pass, unlike Phase 0/1**: no live dev-server click-through — this session didn't have
+a running Postgres/Google API key to verify against, so verification stopped at typecheck + build +
+unit tests. Flag this to the user before treating Phase 3 as "verified live" the way Phase 0/1 were.
+
+**Still uncommitted, on purpose**, same branch (`engine-phase1-data-loss`) as Phases 0-2.
+
+---
+
+## [2026-08-04 continued] — Itinerary engine rebuild: Phase 2 shipped (uncommitted)
+
+Resumed from the Phase 0/1 session earlier the same day (see entry directly below). Scope: Phase 2 of
+`~/.claude/plans/so-now-how-we-nifty-torvalds.md` — scheduler correctness, pure Python, no
+schema/API changes, entirely in `backend/ai-service`. Created branch `engine-phase1-data-loss` in
+that repo (was clean on `real-facts-and-cleanup-2026-08-03`) to match the other two repos.
+
+**New `app/services/opening_hours.py`**: real parser for Google's `weekdayDescriptions` format —
+`"Monday: 10:00 AM – 5:00 PM"` (en-dash), `"Tuesday: Closed"`, `"Open 24 hours"`, split shifts
+(`"11:00 AM – 2:00 PM, 6:00 PM – 10:00 PM"`), overnight wrap (`"10:00 PM – 2:00 AM"` → close time
+expressed past midnight). Fixes B6+B7 — the old `_parse_hours_range()` regex (`.{1,4}?` between the
+two times) couldn't span `" AM – "` even if it had been wired to real data, which it wasn't.
+
+**`itinerary_scheduler.py` rewritten**:
+- `build_skeleton()` now accepts `start_date`; each day index maps to a real weekday via
+  `_weekday_for_day()`, and `_get_hours_window()` checks a place's actual per-weekday hours (parsed
+  via the new module) before falling back to `CATEGORY_HOURS_TEXT`. No `start_date` → always use the
+  category default (can't know which weekday "Day 2" is without one).
+- `_cluster_by_day()` replaced with real k-means: haversine distance, k-means++ seeding, a fixed
+  10-iteration cap, deterministic RNG seed (reproducible schedules), and `_balance_buckets()` to
+  refill any empty bucket from the largest one. Replaces the old greedy fill, which reseeded each new
+  day with an arbitrary leftover place and could make the *next* day's seed the farthest point from
+  the previous seed — producing overlapping, incoherent day clusters.
+- Overflow instead of drop (B8): `_schedule_day()` now returns places that didn't fit as `overflow`
+  instead of silently continuing past them. `_try_reinsert_overflow()` then tries every place against
+  every other day, picking whichever feasible day adds the least travel; anything that fits nowhere
+  lands in `skeleton["unscheduled"]` (for a future "Also consider" UI section) instead of vanishing.
+- Deterministic `weather_sensitive`: `compute_weather_sensitive()` (category in
+  `{beach, park, viewpoint}`, or name matches `hike|trek|boat|cruise|garden|waterfall|safari`) is now
+  set at the source in `_build_activity()`, replacing the LLM's self-reported flag.
+- Cost wired through `budget.py` (below) instead of the LLM guessing a `$`/`$$`/`$$$` string per
+  activity; each day now carries `day_cost_minor`, the skeleton carries `trip_cost_minor`.
+
+**New `app/services/budget.py`**: category baseline (INR minor units/paise) × tier multiplier
+(low 0.6 / medium 1.0 / high 1.8) for per-activity cost, plus a per-km transport cost by mode
+(walk/cab/transit). `cost_tier_label()` derives the display `free`/`$`/`$$`/`$$$` string from the
+computed amount instead of asking for it. Destination cost-of-living indexing is a flat 1.0
+placeholder until Phase 3's `geo_destination` catalog can carry a real per-destination index (fixes
+B5 — the LLM guess had nowhere to land anyway before Phase 1.4 added the `estimatedCostMinor` column).
+
+**`planning_agent.py`**: `run()` now threads `start_date`/`budget` into `build_skeleton()` (both were
+already flowing in from `agent_pipeline.py`/`main.py`, just not passed down). The skeleton-decoration
+LLM prompt no longer asks for `estimated_cost` or `weather_sensitive` — both are already correct from
+real data, and the merge step now preserves the scheduler's values instead of overwriting them with
+the LLM's guess. New `apply_deterministic_flags()` applies the same category/name-based overrides
+post-hoc on the full-LLM fallback path (no verified places to schedule from), since that path can't
+attach costs/flags at generation time the way the skeleton path can.
+
+**`gemini_service.py` — found and fixed a Phase-1-scoped gap while doing this**: `modify_trip_itinerary`
+(the chat-edit path) never asked the model for `weather_sensitive` at all, and had no `category` field
+in its schema either — the same root cause as B2 (silent wipe on every chat edit), just in the one
+repo the earlier Phase 1 session didn't touch (it's a separate git repo from `backend-travel`/
+`Wander-waypoints`, was still on a clean unrelated branch until this session). Added `category` to the
+schema and now override `weather_sensitive`/`estimated_cost` deterministically post-response, same
+helpers as the other two paths.
+
+**`itinerary-persist.service.ts` (Nest, `backend-travel`)**: now maps `activity.estimated_cost_minor`
+→ `estimatedCostMinor`/`costCurrency` on the `TripPlace` entity. Those columns existed since Phase 1.4
+but were left unpopulated by design, per that code's own comment, "until the deterministic budget
+engine (planned) provides a real numeric value" — it now does. No migration needed, column already
+there; `tsc --noEmit` clean.
+
+**Tests**: 12 new offline pytest tests, zero network/API-key dependency —
+`tests/test_opening_hours.py` (closed days, normal/split-shift ranges, 24-hour, overnight wrap,
+malformed-line safety) and `tests/test_itinerary_scheduler.py`, including the plan's own Phase 2
+verification case: a Monday-only 1-day trip never schedules a Monday-closed museum (goes to
+`unscheduled` instead), and a 2-day trip successfully reinserts that same museum into the Tuesday it's
+open on rather than dropping it. All 12 pass; `python -m py_compile` clean on all five touched/new
+Python files.
+
+**Still uncommitted, on purpose** — same branch name (`engine-phase1-data-loss`) now exists in all
+three repos (`backend-travel`, `Wander-waypoints`, `ai-service`). Nothing pushed or committed; user's
+prior "leave it uncommitted" instruction still stands until they say otherwise.
+
+---
+
+## [2026-08-04] — Itinerary engine rebuild: Google OAuth fix + Phase 0 & 1 shipped (uncommitted)
+
+**Session started** debugging a Google OAuth `origin_mismatch`/`invalid_client` error on `wayera.in/login` — root cause was a typo (`.comm` instead of `.com`) in the `GOOGLE_CLIENT_ID` Vercel env var, found by directly testing the client ID against Google's OAuth endpoint. Along the way, added `GOOGLE_CLIENT_ID` support to `Wander-waypoints/scripts/set-prod-env.js` (mirrors existing `API_URL` handling) via PR [#33](https://github.com/prawinkrishna/Wander-waypoints/pull/33).
+
+**Then pivoted to the real ask**: "how many Google/AI API calls per itinerary, how much does it cost, can we build a better+cheaper engine than competitors." That became a full audit + design session, producing a phased rebuild plan now saved at `~/.claude/plans/so-now-how-we-nifty-torvalds.md` — **read that file in full before continuing this work**, it's the source of truth for the 8-phase roadmap, the 15 catalogued bugs (B1–B15), and every design decision made.
+
+**Key locked decisions** (don't re-litigate these):
+- Input UX: keep the single-screen `/create-trip` form, add free-text → `extract-trip-intent` (already built, was unreachable) → editable chips. Port `plan-trip.component.ts`'s brain in, then delete that dead 1273-line page — not yet done (Phase 6).
+- Generation: async job + polling (`202 {jobId}` → client polls `GET /trip/:id`), not synchronous — done in Phase 1.
+- Cost model: steady-state ~$0.002/itinerary (Places $0 when cached, Directions ~$0.005/day, LLM ~$0.002). Cold-start bootstrap (~$31.50 to preload top 100 destinations) is free under Google's 1,000-call/month Enterprise Places tier if done in one calendar month.
+
+**Phase 1 shipped** (`backend/backend-travel` + `Wander-waypoints`, branch `engine-phase1-data-loss`, **uncommitted**): unified itinerary persistence into `ItineraryPersistService` wrapped in a DB transaction (fixed a real data-loss bug — `replaceItinerary()` deleted-then-rewrote with no rollback); fixed `weatherSensitive` being silently wiped on every AI chat edit; fixed a live scheduling bug where profile-derived pace (`'Balanced'`) was title-cased but the Python scheduler's dict lookup is case-sensitive, so every user's saved pace silently fell back to "balanced"; added `POST /trip/:id/generate` (async, replaces the old N-sequential-POST frontend loop — fresh AI trips now get route optimization + real Directions travel times, which previously only *edited* trips got); added cost/identity columns to `TripPlace`.
+
+**Phase 0 shipped** (same branch, uncommitted): new `GeoDestination`/`GeoDestinationAlias` tables + `toDestinationKey()` normalizer so "Goa"/"goa"/"Goa, India" resolve to one Places-cache row instead of three (previously tripling Google spend on popular destinations — this was the single highest-leverage fix identified); `PreloadDestinationsService` + `POST /seed/preload-destinations` (defaults to dry-run, requires `x-seed-secret`, never spends money without explicit `{dryRun:false}`); `ItineraryEvent` append-only capture table logging `activity_added`/`removed`/`reordered` (the behavioral signal that can't be backfilled later — capture-only, nothing reads it yet); a read-only `dataConfidence` field on `GET /trip/:id` (`peekCachedPlaces()` — deliberately never triggers a Google fetch as a side effect of viewing a trip page).
+
+**Verified, not committed**: 33 new passing tests across both repos (transaction rollback, dedup, dry-run safety, fail-open logging — see `itinerary-persist.service.spec.ts`, `geo-destination.service.spec.ts`, `places-cache.service.spec.ts`, `preload-destinations.service.spec.ts`, `itinerary-event.service.spec.ts`, `ai-gateway.service.spec.ts`); zero regressions against the pre-existing 16-suite/20-file test baseline (that baseline was already broken before this session — Nest CLI default boilerplate specs with zero mocks, not something this session caused); full `nest build` + live runtime boot confirmed on both phases, including pulling a real seeded Goa trip off the live dev server to confirm `dataConfidence`/`generationStatus` compute correctly against real data with zero Google calls triggered. **No live AI generation click-through was done** — deliberately avoided triggering a real (if tiny) Google Directions spend without asking first, consistent with how cost-conscious this whole session was.
+
+**Explicitly paused here per user request, not blocked.** Next session: resume at Phase 2 (`itinerary_scheduler.py` — real Google opening-hours parser replacing the broken `_parse_hours_range` regex, overflow-instead-of-drop for places that don't fit a day, fix the day-clustering bug at `_cluster_by_day():151-156`). Phases 2/3/6 are parallelizable once picked up. Nothing on either branch has been committed — `git status` on both `backend/backend-travel` and `Wander-waypoints` will show the full diff; user said "leave it uncommitted" when asked, so don't commit without asking again.
+
+**Also queued for next session** (unrelated small fix, found via a live SEO check on `wayera.in` right before pausing): canonical URLs, `og:url`/`og:image`, `twitter:image`, every `sitemap.xml` entry, and `robots.txt`'s `Sitemap:` line all still point at the old `wander-waypoints-u8ct.vercel.app` domain instead of `wayera.in` — actively hurts indexing and breaks social-share previews. Same root cause flagged (and left unfixed at the time) earlier in this entry's own rebrand day: `brand.config.ts:30-31`'s `domain`/`url` never got updated post-launch. Fix: those two lines, then regenerate `robots.txt`/`sitemap.xml`'s hardcoded URLs to match.
+
+---
+
 ## [2026-08-03] — Rebrand: Rutera → Wayera
 
 Renamed the product from Rutera to Wayera (previous name evaluated and picked over "Wayvero" for tagline fit — "the new era of *routes*" — and no sound-alike collision; Rutera itself was a 2026-07-17 rebrand from Trekio). Domain not yet purchased — `wayera.app`/`.com` placeholders used, same pattern as prior rebrands.
