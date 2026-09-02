@@ -92,6 +92,19 @@ in prod). Set it once in `.env` (any value for local dev):
 curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 ```
 
+**Production-safe seed routes** (allowed to run against prod, unlike the routes above — always
+SEED_SECRET-gated, idempotent):
+- `POST /api/seed/minimal` — wipes the DB, seeds only the India destination guide + the Goa demo trip.
+- `POST /api/seed/community` — seeds ~18 synthetic community personas (`isSeedAccount: true` on the
+  `user` row, generic handles/bios, illustrated DiceBear avatars — never presented as verified real
+  travelers, no fabricated first-person reviews) and has them follow each other + like/comment on the
+  existing public demo trips. Deliberately scoped to seed-owned content only — it never follows a real
+  signup or engages with a real user's trip, so it can't be used to inflate a real person's numbers.
+  Safe to call repeatedly; only fills in what's missing.
+```bash
+curl -X POST https://<prod-host>/api/seed/community -H "x-seed-secret: your-secret"
+```
+
 ---
 
 ## Key Env Vars (Backend)
@@ -105,6 +118,8 @@ curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-secret"
 | `ALLOWED_ORIGIN` | Prod required | Frontend URL (`http://localhost:4200` locally) |
 | `SEED_SECRET` | **Yes** | Every `/api/seed*` route fails closed without it — no anonymous DB wipes |
 | `TYPEORM_SYNC` | No | `true` in dev only |
+| `UNSPLASH_ACCESS_KEY` | No | Fallback photo for share-image slides (cover/day) with no real place/trip photo. No key = graphic-only fallback, never an error. Get one at unsplash.com/developers |
+| `AI_SERVICE_INTERNAL_KEY` | **Yes, for `/tools/*`** | Shared secret with ai-service's `INTERNAL_API_KEY` (same value, both `.env` files) — every ai-service-proxied tool route (`compare`, `research`, `extras`, `destinations`) 500s without it, even the non-AI ones like Compare Destinations, since they're still routed through the same internal-auth'd proxy. Generate: `openssl rand -hex 32`. Restart **both** backend-travel and ai-service after setting it — ai-service's `--reload` doesn't pick up `.env` changes. |
 
 ---
 

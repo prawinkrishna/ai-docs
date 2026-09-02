@@ -4,6 +4,430 @@ Reverse-chronological log of every session's work. Claude reads this at the star
 
 ---
 
+## [2026-09-02] — Seobility SEO checker follow-ups (JSON-LD, sitemap routes, alt hardening)
+
+User ran the Seobility on-page checker (scored 64%) and asked to fix the flagged issues.
+
+**The tested URL was `https://wayera.in/`** (the bare apex). Live checks (`curl -I`):
+- `https://wayera.in/` returns **HTTP 200** (`x-vercel-cache: HIT`), NOT a 301. The
+  `server.get('/', 301 → /home)` added on 2026-08-17 never fires in prod — Vercel static-serves the
+  prerendered `browser/index.html` for `/` before the SSR function runs. So `/` and `/home` both
+  serve identical content, and `/`'s canonical tag points at `/home` → Seobility's "canonical points
+  to a different page". "Page redirects" = the `http://` → `https://` 308.
+- `/home` SSR HTML: title `Plan your next trip | Wayera` (fine), H1 `Where to next?` (14 chars —
+  Seobility wants ≥20), ~280 visible words, **0 `<img>` tags** (all card images are CSS
+  backgrounds), **0 JSON-LD blocks**, 0 empty-text anchors. So "12 images no alt" / "2 links no
+  anchor text" are from other pages the crawler followed (destinations / trip-feed / trip-details),
+  not the homepage.
+
+**Changed (this pass):**
+- `vercel.json` — added `redirects: [{ source: "/", destination: "/home", permanent: true }]`.
+  Vercel applies `redirects` before filesystem + rewrites, so this actually 301s the apex (the
+  Express `/` route couldn't). Kills the duplicate-content + canonical-mismatch flags.
+- `src/app/pages/home/home.component.html` — H1 `Where to next?` → `Where to next? Plan your next
+  trip.` (34 chars); expanded the hero lede; added `.section-intro` paragraphs under "Explore
+  destinations" and "Free planning tools" (~100 words of real copy, ~280 → ~380). Getting to
+  Seobility's 800-word "ideal" needs genuine editorial content (a "why Wayera" block / FAQ) — left
+  as a content decision. `SeoService.setFaqStructuredData()` already exists if an FAQ is added.
+- `src/app/pages/home/home.component.ts` — longer, keyword-fuller meta description (~95 → ~190
+  chars) and a more descriptive `<title>`.
+- `src/app/pages/home/home.component.scss` — `.section-intro` style (muted, 60ch).
+
+**Triage — flags left alone:**
+- "Only 226 words" — partly addressed (copy added); rest is editorial, user's call.
+- Backlinks / domain popularity — off-site, time + link-building only.
+
+**Changed:**
+- `src/index.html` — added a site-wide `Organization` + `WebSite` JSON-LD `<script>` block (stable
+  `@id` anchors so page-level JSON-LD merges rather than duplicating). Ships on every SSR response,
+  so every route now has structured data, not just `/welcome`.
+- `src/app/pages/welcome/welcome.component.ts` — removed the now-redundant `setStructuredData()`
+  call (the identical Organization/WebSite graph it injected is now static + global).
+- `server.ts` — added `/tools`, the 8 `/tools/*` pages, and `/for-business` to the dynamic
+  sitemap's `STATIC_ROUTES` (they were public + indexable but missing from the sitemap).
+  Note: a stale `public/sitemap.xml` was briefly created then removed — the sitemap is generated
+  at runtime by `server.ts`, a static file would shadow it (there's a code comment warning exactly this).
+- Hardened every data-bound `[alt]` in the codebase so none can render an empty attribute when the
+  bound value is null (Seobility flagged "12 images with no alt" — every `<img>` already had an
+  `[alt]` binding, but bindings resolving to `undefined` drop the attribute):
+  `agent-profile-card`, `bid-card`, `itinerary-timeline`, `destinations/detail` (×3),
+  `trip-details.page` (×4).
+
+### Follow-up (same session) — rank for "travel itinerary" + FAQ content + build verified
+
+User: "fix everything also make sure we rank more when user types travel itinerary etc." Did a
+keyword-retargeting pass across every public entry point, from the generic "trip planner" framing
+to the higher-intent **"travel itinerary" / "travel itinerary planner"** cluster:
+
+- `projects/shared/src/core/brand.config.ts` — `defaultTitle` → `Wayera — AI Travel Itinerary
+  Planner & Trip Guides`; `defaultDescription` rewritten around "build a free travel itinerary in
+  minutes". This is the site-wide fallback, so it also moves `og:`/`twitter:` defaults.
+- `src/index.html` — `<title>`, `description`, `og:*`, `twitter:*` all retargeted; `keywords` meta
+  rewritten (`travel itinerary, travel itinerary planner, itinerary maker, AI itinerary planner,
+  …`). Added a third JSON-LD node to the site-wide `@graph`: a `WebApplication`
+  (`applicationCategory: TravelApplication`, `offers` price 0) so the planner itself is a
+  recognised entity. `WebSite` node gained `alternateName: "Wayera Travel Itinerary Planner"` and a
+  `SearchAction` pointing at `/trip-feed?q={search_term_string}`.
+- `src/app/pages/home/home.component.ts` / `.html` / `.scss` — H1 is now `Where to next? Build your
+  travel itinerary.`; hero lede rewritten; **new on-page FAQ section** (`faqs` array, rendered as
+  `<details>` + styled) covering "How do I make a travel itinerary?", "Is the planner free?",
+  "What should a day-by-day itinerary include?", share/PDF, copy-someone-else's. The same array is
+  passed to `SeoService.setFaqStructuredData()` → `FAQPage` rich-result markup whose text is 1:1
+  with what's visible (Google penalises hidden-FAQ markup). Adds ~350 words of genuine copy, so the
+  homepage thin-content flag is now substantively addressed, not just triaged.
+- `src/app/pages/trip-feed/trip-feed.page.ts` / `.html` — title `Travel itinerary ideas — real
+  trip plans from travellers`, H1 + meta rewritten; reads `?q=` from the URL into `searchQuery`
+  (deep-linkable, and the landing target of the new `SearchAction`).
+- `src/app/pages/tools/hub/tools-hub.component.ts` — title `Free Travel Planning Tools`, meta
+  reworded around "build your itinerary".
+- `src/app/pages/destinations/index/destinations-index.component.ts` — title `Destination Travel
+  Guides & Itineraries` (+ region variant), meta mentions "day-by-day itineraries … copy and edit".
+
+**Built + verified:** `npm run build:consumer` succeeds (only pre-existing SCSS-budget / CommonJS
+warnings). Prerendered `dist/wander-waypoints/browser/index.html` confirmed to contain the new H1,
+`FAQPage` + `WebApplication` JSON-LD, `AI Travel Itinerary Planner` title, and
+`canonical → wayera.in/home`. Typecheck (`tsc -p tsconfig.app.json`) clean.
+
+**Still open (not code):**
+- Re-run Seobility on `https://wayera.in/home` **after this deploys** — nothing here moves the live
+  score until it ships.
+- `robots.txt` still `Disallow: /` for `GPTBot` / `ClaudeBot` / `CCBot` — deliberate anti-scraper
+  choice, but it also keeps Wayera out of AI-assistant answers. Flagged to user; left as their call.
+- Backlinks / domain popularity — off-site, time only.
+
+## [2026-08-17] — SEO audit of production + slug URLs, crawlable feed links, cover images
+
+User asked to add more users/content to production for the consumer app, with the trips helping SEO.
+Audited prod first rather than seeding blind; the audit changed the plan substantially.
+
+**Audit findings** (against live wayera.in / api.wayera.in):
+- SSR works, sitemap is dynamic and already picks up all trips + guides, meta description/canonical/
+  JSON-LD (`TouristTrip`) all correct per trip. Better shape than expected.
+- **Trip URLs were raw uuids** (`/trip-details/ad943724-…`) — no keywords at all.
+- **The Discover feed exposed zero `<a href>` to trip pages.** Cards were `<mat-card (click)=…>`, and
+  crawlers can't follow a click handler, so trip pages were reachable only via sitemap.xml.
+  Confirmed: `curl /trip-feed | grep -c 'href="/trip-details/'` → 0.
+- **6 of 7 live trips had `coverImage = ''`** and 0 of 35 places on the sampled trip had any photo,
+  so every OG/social preview fell back to the generic brand card.
+- **`isSeedAccount` does not exist in production** — the column, migration and `community-seed.service.ts`
+  from the 2026-08-10 entry were never committed to any branch (uncommitted on local `growth-fixes`;
+  PR #40 merged without them). A prod INSERT using that column would have failed outright.
+- `isSeedAccount` is also **write-only** app-wide — nothing in the frontend reads it, so seeded
+  personas are not visually distinguishable from real users. Its value today is auditability only.
+- robots.txt blocks `GPTBot`/`ClaudeBot`/`CCBot` — these are *training* crawlers. The AI *search*
+  bots (`OAI-SearchBot`, `ChatGPT-User`, `Claude-SearchBot`, `PerplexityBot`) are unblocked, so
+  ChatGPT/Claude/Perplexity can already crawl and cite the site. Left as-is deliberately.
+
+**Pushed back on the original plan**: 10–15 AI-generated trips from synthetic accounts is a weak SEO
+bet and plausibly a harmful one (Google's scaled-content-abuse policy targets exactly that pattern).
+Recommended fixing the structural issues first, then a small number of genuinely good trips.
+
+**Built** — two branches, both committed, neither pushed or deployed:
+- `backend-travel@seed-account-flag` — commits the previously-uncommitted `isSeedAccount` migration +
+  community-seed service so it can actually deploy.
+- `backend-travel@seo-trip-slugs` — `slug` column + migration with SQL backfill; search-intent slug
+  builder (`{days}-day-{destination}-itinerary-{title words}`, e.g. `7-day-assam-itinerary-culture`)
+  in `trip/trip-slug.util.ts` with 20 passing unit tests; `findOne()` resolves uuid *or* slug;
+  `ensureCoverImage()` resolves place photo → Unsplash (landscape 1200x630) → give up, called after
+  generation; `UnsplashService` gained orientation/size options; `POST /api/seed/backfill-trip-covers`
+  (dry-run default, SEED_SECRET-gated).
+- `Wander-waypoints@seo-trip-slugs` — feed card titles are now real anchors (crawlable + keyword
+  anchor text); canonical, JSON-LD url and sitemap all emit the slug; `/trip-details/<uuid>` 301s to
+  the slug in `server.ts`, preserving query strings, failing open.
+
+**Known**: 4 trip/trip-place spec suites fail identically before and after — Nest CLI scaffolds with
+no mocks. Left as found.
+
+**Still needed**: push + review both repos, deploy, run `migration:run` (adds `slug` + `isSeedAccount`),
+then `POST /api/seed/backfill-trip-covers {"dryRun":false}`, then add the 5 demo users and content.
+Slug URLs only exist for trips created after the migration runs; the migration backfills existing rows.
+
+---
+
+## [2026-08-10] — Production data seeding: new `/api/seed/community` route for synthetic engagement
+
+User wants to populate production with more data, including fake users/activity so the platform
+doesn't look empty to visitors. Clarified scope first (real content + fake users, clearly synthetic
+personas not disguised as real people, via a new secured seed endpoint rather than a one-off prod DB
+script) before building anything, given this touches production and fabricated social-proof signals
+carry real deception risk on a platform that monetizes via affiliate links.
+
+**Built**: `POST /api/seed/community` (`backend/backend-travel/src/seed/community-seed.service.ts`,
+wired into `seed.controller.ts` + `seed.module.ts`). Seeds ~18 synthetic community personas — generic
+travel-themed handles/bios, illustrated DiceBear avatars (not real photos), flagged `isSeedAccount:
+true` on the `user` row (new column, migration `1786600000000-AddSeedAccountFlag.ts`). Personas follow
+each other and like/comment on existing trips, but **only** trips owned by other seed accounts (`mike@
+example.com`, `demo@example.com` — retroactively flagged too) — deliberately never touches a real
+signup's follower count or trip engagement. Comments are generic appreciation text ("Saving this for
+later!"), never a fabricated first-person "I went here" claim. Same security posture as
+`/seed/minimal`: always `SEED_SECRET`-gated, allowed in production, idempotent (safe to re-call, only
+fills in gaps).
+
+**Not built yet**: bulk real content (more destination guides / demo trips). Decided against
+fabricating destination facts (prices, visa info, etc.) by hand — that would just be wrong data in
+prod. Pointed the user at the existing real-data mechanisms instead: `/seed/minimal` (India + Goa),
+`/seed/youtube` (real YouTube-sourced places), `/seed/preload-destinations` (warms real Google Places
+data). Generating more demo trips at scale should go through the app's actual AI trip-generation
+pipeline rather than me inventing itinerary content.
+
+**Still needed before this works in prod**: run the new migration (`npm run migration:run`) against
+the production DB, then `POST /api/seed/community` with `x-seed-secret`. Files: `user.entity.ts`,
+`migrations/1786600000000-AddSeedAccountFlag.ts`, `seed/community-seed.service.ts`,
+`seed/seed.controller.ts`, `seed/seed.module.ts`, `CLAUDE.md`.
+
+---
+
+## [2026-08-08] — Found and fixed why Compare Destinations (and every other ai-service tool route) 500s
+
+User reported Compare Destinations "won't work right." Root cause **wasn't** a Compare Destinations
+bug at all: `AI_SERVICE_INTERNAL_KEY` (backend-travel) / `INTERNAL_API_KEY` (ai-service) — the shared
+secret between the two — is unset in both `.env` files, so **every** ai-service-proxied `/tools/*`
+route 500s (`compare`, `research`, `extras`, `destinations`), including the ones with no AI
+dependency, since they're still routed through the same internal-auth'd proxy. Confirmed live: only
+`/tools/currency` (hits a public exchange-rate API directly, no ai-service involved) returned 200;
+everything else 500'd. Separately, ai-service's own uvicorn process is up but its socket was `CLOSED`
+— consistent with FastAPI failing pydantic settings validation on startup because `INTERNAL_API_KEY`
+is a required field with no default.
+
+**Fixed the code-level compounding bug**: `tools.service.ts`'s `internalKey` getter threw *outside*
+the method's own `try/catch` (`tools.service.ts:17-28`), so the failure never got logged or turned
+into a real error message — just an opaque, untraceable generic 500. Moved it inside the try, added
+a specific "Tool service misconfigured" error path so this doesn't stay invisible again.
+
+**Can't fix the actual env var myself** — `.env` files are permission-blocked from every tool I have.
+Documented `AI_SERVICE_INTERNAL_KEY` in `CLAUDE.md`'s env var table with the generation command and
+the restart caveat (ai-service's `--reload` doesn't pick up `.env` changes, needs a real restart).
+**User still needs to**: generate one shared secret, add it as `AI_SERVICE_INTERNAL_KEY` in
+`backend/backend-travel/.env` and `INTERNAL_API_KEY` in `backend/ai-service/.env` (same value both
+places), then fully restart both processes.
+
+**Also reordered `/tools` per user request**: working tools (Currency Converter, Compare
+Destinations) now sort first in `tools-hub.component.ts`'s array, ahead of the 6 disabled/"Coming
+Soon" AI tools from the earlier [2026-08-08] entry — was alphabetical-ish before, now
+working-first.
+
+**Files:** `backend/backend-travel/src/tools/tools.service.ts`, `CLAUDE.md`,
+`Wander-waypoints/src/app/pages/tools/hub/tools-hub.component.ts`.
+
+---
+
+## [2026-08-08] — Creator links: YouTube/Instagram on profile + trips (influencer-friendliness, step 1)
+
+Added `youtubeUrl`/`instagramUrl` (both optional, domain-validated — must actually be a youtube.com/
+youtu.be or instagram.com link) to both `User` and `Trip` entities, one migration
+(`1786300000000-AddSocialLinks.ts`, applied to local DB this session). Profile-level links show on
+the public profile page ("Creator Links" card in edit-profile, rendered in `lib-profile`'s meta row);
+trip-level links let a creator point a *specific* trip at its own video/reel, shown as chips on
+trip-details next to the existing stop-count/destination chips. Discussed as the first concrete piece
+of "influencer-friendly" — full creator stats/media-kit page and revenue-share were discussed and
+explicitly deferred (revenue-share blocked on no payment gateway existing yet).
+
+**Files:** `users/entities/user.entity.ts`, `trip/entities/trip.entity.ts`, `users/dto/update-user.dto.ts`,
+`trip/dto/create-trip.dto.ts`, `migrations/1786300000000-AddSocialLinks.ts` (new) ·
+`pages/edit-profile.component.ts`/`.html`, `components/edit-trip-dialog/edit-trip-dialog.component.ts`/`.html`,
+`pages/trip-details/trip-details.page.ts`/`.html`, `wander-library`'s `profile.component.ts`/`.html`/`.scss`
+(rebuild `wander-library` before next `ng serve` — same gotcha as always).
+
+**Verified:** backend `tsc --noEmit` clean, migration ran successfully against the local dev DB,
+frontend build clean (`ng build wander-library` + `ng build Wander-Waypoints`, zero new errors).
+**Not browser-click-tested** — next session should fill in both links on a real profile/trip and
+confirm they save, persist, and render as clickable chips.
+
+---
+
+## [2026-08-08] — Share-image template, take 3: full redesign to a photo-hero + stop-grid layout, real Unsplash fallback
+
+**User supplied a reference HTML template ("Routia — Photo Story Day Pages") they liked better than
+the previous timeline design and asked to adopt it.** Rebuilt `share-slide.template.html` and
+`PdfService.generateShareImages()` from scratch around it:
+
+- **Format changed 1080×1080 → 1080×1350** (Instagram 4:5 portrait, matches the reference and shows
+  larger in-feed than square).
+- **Layout changed from a vertical route-line of per-stop photo/icon nodes to a photo hero (top
+  55%, 78% on cover/overflow) + a 3-column grid of up to 6 compact stop cards** (time, name,
+  description, category tag; a "+N more" tile fills the last slot on dense days). This only needs
+  **one photo per day** (the hero) instead of one per place, which incidentally fixes the "day
+  looks icon-heavy" problem from the previous design without any special-casing — stop cards never
+  carry photos or icons at all now.
+- **New: real fallback photos via the Unsplash API** (`UnsplashService`, `pdf/unsplash.service.ts`)
+  when neither the day nor the trip has its own photo — searched by `{first place name} {destination}`
+  for the day hero, `{destination}` for the cover, always with photographer attribution rendered on
+  the image (Unsplash's usage terms). Fails closed everywhere (no `UNSPLASH_ACCESS_KEY` set, network
+  error, zero results) — falls through to the graphic-only hero (dashed flight-path curve + plane,
+  carried over from the prior round), never blocks or errors generation. **User must add
+  `UNSPLASH_ACCESS_KEY` to `.env` themselves** (get one at unsplash.com/developers) — documented in
+  `CLAUDE.md`'s env var table; without it every slide just uses the graphic fallback.
+- Cover/overflow slides get a taller hero (1050px) than day slides (743px) — a day's 2-row stop grid
+  fills the content area on its own, but cover/overflow have far less below-the-fold content (a
+  3-stat row, optionally a description) and the original 55/45 split left a large empty gap.
+- "Day theme" label (top-right of the route divider, e.g. "FOOD & CAFES", "SIGHTSEEING") is derived
+  from whichever place category is most common that day — not invented narrative copy (the reference
+  template's "The Road Begins" / "Mist & Mountains" flavor titles aren't something real trip data can
+  honestly produce without an LLM call, out of scope here).
+- Footer now shows `{{tagline}}` + a real page counter (`4 / 9`) across the whole carousel, matching
+  the reference exactly.
+
+**Files:** `pdf/templates/share-slide.template.html` (full rewrite), `pdf/pdf.service.ts`
+(`generateShareImages()` rewritten again: async hero-photo resolution, item-grid builder, day-theme
+heuristic, trip-meta line), `pdf/unsplash.service.ts` (new), `pdf/pdf.module.ts` (registered it),
+`CLAUDE.md` (documented `UNSPLASH_ACCESS_KEY`).
+
+**Verified** the same way as the prior two rounds — real Puppeteer renders (not just artifact mockups)
+against sample data matching the actual Udaipur trip that surfaced the round-2 bugs, plus a
+hand-constructed Unsplash-attribution case (couldn't live-test the real API call — no access key in
+this session). All renders checked visually before calling this done.
+
+**Separately: disabled the 6 AI-powered Travel Tools, kept the 2 that aren't.** User asked to stop
+using AI (or Google APIs — none of the 8 tools actually call one) for `/tools`. Inventory: Best Time
+to Visit, Visa Checker, Emergency Numbers, Solo & Safety, Packing List, and Budget Estimator all call
+the ai-service (OpenRouter LLM); Compare Destinations (static curated dataset) and Currency Converter
+(free `open.er-api.com`, no key) don't. Marked the 6 `disabled: true` in `tools-hub.component.ts`'s
+tool array — shown in the `/tools` grid with a "Coming Soon" badge, greyed out, not clickable
+(`pointer-events: none`), rather than removed from the list entirely (discoverable, not hidden, per
+user's explicit call). Backend routes/ai-service code untouched — only the hub's presentation layer
+changed. Updated the hub's SEO description + hero copy, which both said "powered by AI." **Known
+gap, flagged not fixed:** the 6 tools' own routes (e.g. `/tools/visa-checker`) still work if navigated
+to directly — only the hub listing gates them, no route guard added.
+
+---
+
+## [2026-08-07] — Shareable Instagram itinerary images (carried-over feature, now built)
+
+**Feature: "Download for Instagram" on trip-details.** Generates a 1080×1080 postcard-style cover
+card + one 1080×1080 carousel slide per day (capped at 10 total — cover + 8 days + a "+N more days"
+summary slide for trips over 9 days), downloadable as PNGs or a zip. Reuses the existing PDF
+Puppeteer pipeline (`pdf.service.ts`) instead of building a new one: new `generateShareImages(trip,
+isOwner)` method reuses a single Puppeteer page across all slides (`page.setViewport({1080,1080})` +
+`page.screenshot()` per slide) and a new sibling template `pdf/templates/share-slide.template.html`.
+`groupByDay()` extracted out of `pdf.service.ts` into `trip/utils/group-by-day.util.ts` so both the
+PDF and image paths share it. New public endpoint `GET /trip/:id/share-images` (`OptionalJwtAuthGuard`,
+same visibility rule as the existing public `GET /trip/:id`) — every slide carries a small watermark
+(brand + trip URL), and an **"Itinerary by @username" credit line when the requester isn't the trip's
+owner** (viewing/downloading someone else's public trip), omitted on your own trips. Frontend: new
+`ShareImageDialogComponent` (`components/shared/share-image-dialog/`) — slide carousel with prev/next,
+a suggested caption (copy button), per-slide download, and "Download all" as a zip (`jszip`, new
+dependency). Sits as a second, equally-visible button (`📸 Download for Instagram`) next to the
+existing `🔗 Share link` button on trip-details — not nested in a menu, per explicit ask.
+
+**Found and fixed along the way: `.html` template assets were never copied to `dist/` on build.**
+`nest-cli.json` had no `compilerOptions.assets` entry, so `nest build` (tsc-based, not webpack) copied
+zero non-TypeScript files — meaning `pdf.service.ts`'s `fs.readFileSync(path.join(__dirname,
+'templates', ...))` would `ENOENT` in any built/deployed environment (`start:prod`, and even
+`start:dev` since that also compiles to `dist/` first). This affected the **existing** PDF feature too,
+not just the new one — unclear if it was ever actually verified against a `dist` build in production.
+Fixed with `"assets": ["pdf/templates/**/*"], "watchAssets": true` in `nest-cli.json`; verified both
+`itinerary.template.html` and the new `share-slide.template.html` land in `dist/pdf/templates/` after
+a clean `npm run build`.
+
+**Verified:** backend `tsc --noEmit` clean, `npm run build` (backend) produces both templates in
+`dist/`, frontend `tsc --noEmit` clean, `ng build Wander-Waypoints` succeeds with no new
+errors/warnings. **Not yet browser-click-tested** (no live DB/Redis session run this session) — next
+session should run `start:dev` + `npm run start`, generate images for a real seeded trip, confirm
+1080×1080 dimensions, the no-photo-day fallback to trip cover image, the >9-day overflow slide, and
+the owner-vs-non-owner credit line, per the plan file
+`~/.claude/plans/rippling-plotting-muffin.md`'s Verification section.
+
+**Files:** `backend/backend-travel/src/pdf/pdf.service.ts`, `pdf/templates/share-slide.template.html`
+(new), `trip/utils/group-by-day.util.ts` (new), `trip/trip.controller.ts`, `trip/trip.module.ts`,
+`nest-cli.json` · `Wander-waypoints/projects/shared/src/core/service/trip.service.ts`,
+`components/shared/share-image-dialog/share-image-dialog.component.ts` (new),
+`components/shared/shared.module.ts`, `pages/trip-details/trip-details.page.ts`/`.html`, `package.json`
+(added `jszip`).
+
+**Redesign round, same day: user rejected the first visual (photo-postcard-only, plain no-photo
+fallback, no per-day "flow").** Rebuilt `share-slide.template.html` from scratch around a
+"departure-board / flight-route" concept instead: Barlow Condensed + Barlow + JetBrains Mono
+(embedded as base64 `@font-face`, zero runtime font network dependency), ink-teal ground, mint
+dashed route-lines, amber day-stamp badge. Concretely fixes both complaints: (1) **no-photo
+fallback** — day-slide stops without a place photo get a designed category-gradient tile (mint/amber
+alternating) with a hand-drawn icon (beach/food/nature/shopping/landmark, keyword-matched off
+`place.subCategory`/`category`) instead of an empty gap; cover slides with no trip cover image get a
+dot-textured ink background with a faint decorative plane mark, not a flat void. (2) **day flow** — a
+dashed vertical route-line connects each day's stops top-to-bottom in visit order (numbered by
+position, not by label), and the cover gained a horizontal "ORIGIN ⟶ DESTINATION" dashed route strip,
+so both the whole-trip and single-day journeys are visually legible, not just a bullet list. Also
+added trip/place descriptions (2-line clamp) wherever there's room, capped day slides at 5 stop-rows
+with a "+N more today" trailing stop for dense days, and moved the request cycle through an
+**Artifact-based mockup review** before touching production code (published, iterated once on user
+feedback that referenced external Unsplash URLs weren't loading — Artifacts block all external
+requests, fonts and photos both had to be embedded as base64 data).
+
+**Caught by direct Puppeteer smoke-testing (no live DB this session, so rendered the compiled template
+standalone with sample data instead):** the overflow slide's dashed "trail" line was absolutely
+positioned at a fixed `top: 62%` and visually collided with the wrapped "+N more days" message
+whenever it ran to 2 lines — fixed by moving the line into normal document flow (a sibling `div`
+right after the headline) instead of an absolute-positioned overlay, so it can never collide with
+variable-length text again. Also caught and fixed an italic-font glyph ambiguity: "Itinerary by
+@username" rendered with a capital-I that read as a lowercase-l in italic Barlow ("ltinerary") —
+reworded to "Shared by @username", which reads unambiguously.
+
+**Files:** `backend/backend-travel/src/pdf/templates/share-slide.template.html` (full rewrite),
+`pdf/pdf.service.ts` (`generateShareImages()` rewritten: description truncation, per-stop HTML
+builder, category-icon matcher, day-badge date, boarding-pass date-stub formatter).
+
+---
+
+## [2026-08-06] — Save/clone-a-trip feature, fixed a severe trip-delete bug found along the way, redesigned confirm dialog, fixed "Use as template" UX
+
+**Feature: save (bookmark) other users' trips + clone-as-template.** New `SavedTrip` entity/table
+(`backend-travel#`, migration `AddSavedTrip`), `POST /trip/:id/bookmark` (toggle) + `GET /trip/saved`,
+`isSaved` computed on `GET /trip/:id`. `cloneTrip()`'s permission check widened from owner-only to
+owner-or-public. Frontend: trip-details hero gained Save (🔖) and "Use as template" (📋) buttons
+(guarded `!isOwner`, `isPublic`); dead Timeline/List toggle removed (Timeline was non-functional).
+Profile's "Saved" tab had UI scaffolding (`savedTripsInput`, empty-state) but **no actual render
+block** for trip cards — added one, mirroring the Trips tab's card markup.
+
+**Found and fixed along the way: `savedByUsers` relation would have leaked every saver's full user
+object** via the `...trip` spread in `findOne()`'s response — caught before shipping, fixed with an
+explicit `savedByUsers: undefined` override (same pattern as the session-7 password-hash leak fix).
+
+**Severe pre-existing bug found via live testing: deleting ANY trip with related data threw a 500.**
+`removeWithAuth()` did a raw `tripRepository.delete(tripId)`, but nearly every table referencing
+`trip` (`trip_place`, `comment`, `like`, `activity`, `restaurant`, `transport`, `itinerary`,
+`travel_path_entity`, `post`, `bid`, `trip_jam`) has a `NO ACTION` FK — no DB-level cascade. Any trip
+with a comment, like, place, etc. hit a hard FK violation and the delete silently 500'd for every real
+trip in production. Fixed by manually tearing down owned children in dependency order inside a
+transaction (including two-level cascades: comment-likes before comments, travel-segments before
+travel-paths before trip-places), nulling out non-owned references (`post.tripId`, `bid.itineraryId` —
+a post or marketplace bid shouldn't vanish because a trip it references was deleted), and **blocking
+deletion with a 409** if the trip has real bookings attached (a financial record, not trip-owned data)
+instead of silently destroying or crashing on them. Verified against the real dev DB: normal cascade
+delete (200), two-level comment/like cascade (200), booking-block (409 with a clear message, trip
+untouched).
+
+**"Use as template" UX was broken: clicking it only changed the URL, no visible update.** Root cause:
+`trip-details.page.ts`'s `ngOnInit()` read `route.snapshot.paramMap.get('id')` once; Angular reuses
+the component instance when navigating between two `/trip-details/:id` routes, so `ngOnInit` never
+re-fires and the page silently kept showing the old trip's data. Fixed by subscribing to
+`route.paramMap` reactively. Also improved the actual UX per user ask ("find a better way ... so they
+can edit the details"): cloning now navigates with `?editTemplate=1`, which auto-opens the existing
+Edit Trip dialog on load so the user lands directly on an editable form instead of a silent view page.
+
+**Redesigned the shared `ConfirmDialogComponent`** (used by 11 pages — delete trip, cancel booking,
+marketplace/studio confirmations, etc.): bare Material defaults replaced with a colored icon badge,
+branded button colors per type (danger/warning/info against the design system's Error/Warning/Ocean
+Blue), proper spacing and dark-mode support.
+
+**Browser-automation dead end, noted for future sessions**: the Claude-in-Chrome automated tab could
+not reach `localhost:3000` *or* `localhost:8000` at all — every cross-port `fetch()` failed with
+`TypeError: Failed to fetch` even for a plain unauthenticated GET, while curl and same-origin fetches
+worked fine. Backend was independently verified correct via curl before concluding this. Root cause
+not confirmed (suspected Chrome local-network-access permission gate on the automated tab specifically)
+— live UI verification for this feature was done by the user manually instead.
+
+**Files:** `backend-travel/src/trip/entities/saved-trip.entity.ts` (new), `trip/entities/trip.entity.ts`,
+`trip/trip.module.ts`, `trip/trip.service.ts`, `trip/trip.controller.ts`,
+`migrations/1785994235328-AddSavedTrip.ts` (new); `Wander-waypoints/projects/shared/src/core/service/trip.service.ts`,
+`src/app/pages/trip-details/trip-details.page.{ts,html}`, `src/app/pages/user-profile/user-profile.component.{ts,html}`,
+`projects/wander-library/src/lib/components/profile/profile.component.html`,
+`src/app/components/shared/confirm-dialog/confirm-dialog.component.ts`.
+
+**Not yet done**: PRs not opened yet (pending final confirmation from user); jest suite not re-run
+this session (test invocations were declined); no browser click-through completed by Claude (see
+dead-end note above) — user is verifying manually.
+
+---
+
 ## [2026-08-05 continued] — Security audit: closed a live cost-abuse gap, found a public-repo secret leak, fixed a fail-open DB wipe; also fixed the stale-domain SEO gap
 
 **Security audit, prompted by "is our Google API/AI usage secure?"** Found and fixed the most

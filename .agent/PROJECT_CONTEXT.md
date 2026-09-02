@@ -139,5 +139,4 @@ curl -X POST http://localhost:3000/api/seed -H "x-seed-secret: your-seed-secret"
 - Roamy features (save spots from Instagram/TikTok)
 - Push notifications
 - Mobile app (Capacitor)
-- Mobile responsiveness pass
 - Deployment (nginx/Caddy + VPS or Render)

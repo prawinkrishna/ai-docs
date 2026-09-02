@@ -230,10 +230,12 @@ companion** (weather-triggered "it's raining, swap this outdoor stop" adapt). Se
 
 ## 🗄️ Older next-steps (from 2026-07-09 — historical, lower priority)
 
-### 1. Shareable Itinerary Images (priority carry-over)
-Build Instagram-style share images for trips (post + carousel) via Puppeteer.
-- Scope locked, plan pending — discuss and plan at session start
-- Reference: memory file `feature_shareable_itinerary_images.md`
+### 1. ✅ RESOLVED — Shareable Itinerary Images (2026-08-07)
+Built: "Download for Instagram" button on trip-details generates a 1080x1080 cover card + per-day
+carousel (Puppeteer, reusing pdf.service.ts's pipeline) with owner/non-owner attribution. Also fixed
+a pre-existing gap where `nest-cli.json` never copied `.html` templates to `dist/` (affected the PDF
+feature too). **Not yet browser-click-tested this session** — see `.agent/CHANGELOG.md` [2026-08-07]
+for the full verification checklist to run next session. Plan: `~/.claude/plans/rippling-plotting-muffin.md`.
 
 ### 2. Merge PRs then verify in browser
 Three PRs raised this session, all targeting `develop`:
