@@ -51,7 +51,7 @@ wander/
 ### AI Service (FastAPI)
 - **Purpose**: Trip generation via OpenRouter (multi-model; audio transcription via Groq Whisper — not Gemini directly)
 - **Endpoints**: `POST /api/v1/generate-trip`, `POST /api/v1/generate-agent-trip`, `POST /api/v1/extract`
-- **Security**: CORSMiddleware (ALLOWED_ORIGIN), slowapi rate limiting (20/min)
+- **Security**: CORSMiddleware (ALLOWED_ORIGIN), `X-Internal-Key` gate on every `/api/v1/*` route (no rate limiting — removed 2026-10-28, see `.agent/CHANGELOG.md`)
 
 ---
 

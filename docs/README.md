@@ -111,7 +111,7 @@ wander/
 | Backend API | NestJS 10, TypeORM, Passport.js (JWT), PostgreSQL 14 |
 | Security | helmet, @nestjs/throttler, bcrypt (12 rounds) |
 | Session store | Redis 7 (token invalidation) |
-| AI Service | FastAPI, OpenRouter (multi-model), yt-dlp, slowapi |
+| AI Service | FastAPI, OpenRouter (multi-model), yt-dlp |
 | Database | PostgreSQL 14 (Docker) |
 | PDF | Custom NestJS PDF generation (Puppeteer) |
 | Maps | Leaflet + OpenStreetMap + Leaflet Geosearch |

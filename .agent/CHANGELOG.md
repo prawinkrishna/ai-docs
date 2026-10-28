@@ -4,6 +4,41 @@ Reverse-chronological log of every session's work. Claude reads this at the star
 
 ---
 
+## [2026-10-28] — Removed ai-service's slowapi rate limiting (self-sustaining 429 lockout)
+
+User's AI itinerary generation failed every time with `429 Too Many Requests`, log showed
+`source=SLOWAPI_OWN_LIMITER`. Root cause: `backend-travel`'s `AiGatewayService.postWithRetry()`
+retries a 429 twice more before giving up (3 real HTTP calls per logical attempt), and ai-service's
+slowapi limiter used a sliding 60s window — so once the window tipped over, every retry both failed
+*and* burned 3 more slots, keeping the window permanently full as long as attempts kept landing
+less than ~60s apart (confirmed from a 26s log span: 5 separate generation attempts, 15 total HTTP
+calls, all 429, the window never got the chance to clear). Decided (user: "we dont need rate limit
+also has not much user we have") to remove it outright rather than patch the retry logic, since
+`/api/v1/*` is already closed to the public by `X-Internal-Key` and current traffic is low.
+
+**Changed:**
+- `backend/ai-service/app/main.py` — removed slowapi entirely: import, `Limiter` instance,
+  `get_user_or_ip()` key function, the `RateLimitExceeded` exception handler, and every
+  `@limiter.limit(...)` decorator (9 routes). Added a tiny local `get_remote_address()` replacement
+  (`request.client.host`) since `verify_internal_key()` and the request-logging middleware still use
+  it for diagnostics. `AIRateLimitError` handling (the upstream OpenRouter 429) is untouched — that's
+  a different, legitimate concern.
+- `backend/ai-service/requirements.txt` — dropped `slowapi>=0.1.9`.
+- `backend/backend-travel/src/ai-gateway/ai-gateway.service.ts` — simplified the 429 branch in
+  `postWithRetry()`: a 429 from ai-service can now only mean the upstream LLM provider's quota
+  (`ai_provider_rate_limit`), so dropped the now-dead `SLOWAPI_OWN_LIMITER` classification and
+  `rate_limit_key` logging.
+- `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/README.md` — updated to reflect no rate limiting on
+  ai-service.
+
+**Not done / revisit if traffic grows:** nothing replaces slowapi. If real (non-QA) traffic ever
+makes ai-service cost/abuse a concern again, don't just re-add slowapi with the same per-route
+decorator pattern — the retry-amplification bug will recur. Either rate-limit at the NestJS gateway
+layer (before the internal retry wrapper) or make the AI-gateway retry logic distinguish "our own
+quota" (fail fast, no retry) from upstream transient errors (retry as today).
+
+---
+
 ## [2026-09-02] — Seobility SEO checker follow-ups (JSON-LD, sitemap routes, alt hardening)
 
 User ran the Seobility on-page checker (scored 64%) and asked to fix the flagged issues.

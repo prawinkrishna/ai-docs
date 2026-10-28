@@ -158,7 +158,7 @@ auth** as a result: if Redis is down, login/register fail outright rather than d
 |-----------|-------|
 | Framework | FastAPI (Python) |
 | AI Provider | OpenRouter (multi-model — not Gemini directly; audio transcription is Groq Whisper) |
-| Rate limiting | slowapi (20 req/min per IP on generation endpoints) |
+| Rate limiting | None — removed 2026-10-28, see below |
 | Port | 8000 |
 
 **Endpoints:**
@@ -281,12 +281,13 @@ admin
 | `POST /api/auth/register` | 5 requests / 1 hour |
 | `POST /api/auth/forgot-password` | 5 requests / 1 hour |
 
-### Rate Limiting (AI Service — slowapi)
+### Rate Limiting (AI Service)
 
-| Endpoint | Limit |
-|----------|-------|
-| `POST /api/v1/generate-trip` | 20 requests / 1 minute per IP |
-| `POST /api/v1/generate-agent-trip` | 20 requests / 1 minute per IP |
+None. slowapi was removed (2026-10-28) — it was keyed per-caller-user but every real call comes
+from the NestJS gateway's internal retry logic, which could burn through its own quota faster than
+the window could clear, causing a self-sustaining lockout (every retry both failed *and* consumed
+another slot). The `/api/v1/*` routes are already closed to the public by `X-Internal-Key` (see
+below); at current traffic levels NestJS's own throttler is the only limiter needed.
 
 ### Security Headers (Helmet)
 
